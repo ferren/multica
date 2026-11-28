@@ -1,0 +1,75 @@
+--- multica.orig/server/internal/cli/client.go
++++ multica/server/internal/cli/client.go
+@@ -844,7 +844,7 @@ func (c *APIClient) ImportSkillFile(ctx
+ 		return fmt.Errorf("close multipart writer: %w", err)
+ 	}
+ 
+-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/skills/import", &body)
++	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url("/api/skills/import"), &body)
+ 	if err != nil {
+ 		return err
+ 	}
+--- multica.orig/server/internal/cli/client_test.go
++++ multica/server/internal/cli/client_test.go
+@@ -301,6 +301,61 @@ func TestDownloadFile(t *testing.T) {
+ 	})
+ }
+ 
++func TestImportSkillFileUsesBackendRoute(t *testing.T) {
++	for _, tc := range []struct {
++		name string
++		mode string
++		path string
++	}{
++		{name: "native", path: "/api/skills/import"},
++		{name: "odoo", mode: "odoo", path: "/multica/agent/skills/import"},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			t.Setenv("MULTICA_BACKEND_MODE", tc.mode)
++			t.Setenv(TaskCredentialFileEnv, "")
++
++			const archive = "skill archive bytes"
++			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				if r.Method != http.MethodPost || r.URL.Path != tc.path {
++					t.Errorf("request = %s %s, want POST %s", r.Method, r.URL.Path, tc.path)
++					http.NotFound(w, r)
++					return
++				}
++				file, header, err := r.FormFile("file")
++				if err != nil {
++					t.Errorf("read multipart file: %v", err)
++					w.WriteHeader(http.StatusBadRequest)
++					return
++				}
++				defer file.Close()
++				if data, err := io.ReadAll(file); err != nil || string(data) != archive {
++					t.Errorf("file bytes = %q, err = %v", data, err)
++				}
++				if header.Filename != "review-helper.skill" {
++					t.Errorf("filename = %q, want review-helper.skill", header.Filename)
++				}
++				if got := r.FormValue("on_conflict"); got != "rename" {
++					t.Errorf("on_conflict = %q, want rename", got)
++				}
++				w.WriteHeader(http.StatusCreated)
++				_, _ = io.WriteString(w, `{"status":"created"}`)
++			}))
++			t.Cleanup(srv.Close)
++
++			client := NewAPIClient(srv.URL, "", "")
++			var result struct {
++				Status string `json:"status"`
++			}
++			if err := client.ImportSkillFile(t.Context(), []byte(archive), "review-helper.skill", "rename", &result); err != nil {
++				t.Fatalf("import skill file: %v", err)
++			}
++			if result.Status != "created" {
++				t.Errorf("status = %q, want created", result.Status)
++			}
++		})
++	}
++}
++
+ func TestUploadFileWithURL(t *testing.T) {
+ 	t.Run("success", func(t *testing.T) {
+ 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

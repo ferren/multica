@@ -1,0 +1,209 @@
+--- multica.orig/server/cmd/multica/cmd_inbox.go
++++ multica/server/cmd/multica/cmd_inbox.go
+@@ -292,22 +292,24 @@ func runInboxList(cmd *cobra.Command, _
+ 		items = append(items, row.inboxListItem)
+ 	}
+ 
+-	issueIDs := make([]string, 0, len(items))
+-	for _, item := range items {
+-		if item.IssueID != nil {
+-			issueIDs = append(issueIDs, *item.IssueID)
+-		}
+-	}
+-	issues := lookupInboxIssues(cmd.Context(), client, issueIDs)
+-	actorCtx, actorCancel := cli.APIContext(cmd.Context())
+-	defer actorCancel()
+-	actors := loadActorDisplayLookup(actorCtx, client)
+-	for i := range items {
+-		if items[i].IssueID != nil {
+-			items[i].IssueIdentifier = issues[strings.ToLower(*items[i].IssueID)].Identifier
++	if !client.OdooBackend {
++		issueIDs := make([]string, 0, len(items))
++		for _, item := range items {
++			if item.IssueID != nil {
++				issueIDs = append(issueIDs, *item.IssueID)
++			}
+ 		}
+-		if items[i].ActorType != nil && items[i].ActorID != nil {
+-			items[i].Actor = actors.actor(*items[i].ActorType, *items[i].ActorID)
++		issues := lookupInboxIssues(cmd.Context(), client, issueIDs)
++		actorCtx, actorCancel := cli.APIContext(cmd.Context())
++		defer actorCancel()
++		actors := loadActorDisplayLookup(actorCtx, client)
++		for i := range items {
++			if items[i].IssueID != nil {
++				items[i].IssueIdentifier = issues[strings.ToLower(*items[i].IssueID)].Identifier
++			}
++			if items[i].ActorType != nil && items[i].ActorID != nil {
++				items[i].Actor = actors.actor(*items[i].ActorType, *items[i].ActorID)
++			}
+ 		}
+ 	}
+ 
+@@ -388,11 +390,14 @@ func listSnoozedInbox(ctx, parent contex
+ 		items = append(items, row.inboxSnoozedItem)
+ 		ids = append(ids, row.IssueID)
+ 	}
+-	issues := lookupInboxIssues(parent, client, ids)
+-	for i := range items {
+-		issue := issues[strings.ToLower(items[i].IssueID)]
+-		items[i].IssueIdentifier, items[i].Title = issue.Identifier, issue.Title
++	if !client.OdooBackend {
++		issues := lookupInboxIssues(parent, client, ids)
++		for i := range items {
++			issue := issues[strings.ToLower(items[i].IssueID)]
++			items[i].IssueIdentifier, items[i].Title = issue.Identifier, issue.Title
++		}
+ 	}
++
+ 	if output == "json" {
+ 		return cli.PrintJSON(os.Stdout, items)
+ 	}
+@@ -538,12 +543,18 @@ type inboxWriteFailure struct {
+ // inboxItemCall changes one notification and reports what changed.
+ type inboxItemCall func(ctx context.Context, client *cli.APIClient, id string) (inboxWriteItem, error)
+ 
+-func inboxItemIDs(args []string) ([]string, error) {
++func inboxItemIDs(args []string, odooBackend bool) ([]string, error) {
+ 	ids := make([]string, 0, len(args))
+ 	seen := map[string]bool{}
+ 	for _, arg := range args {
+ 		id := strings.ToLower(strings.TrimSpace(arg))
+-		if !uuidRegexp.MatchString(id) {
++		if odooBackend {
++			number, err := strconv.ParseInt(id, 10, 32)
++			if err != nil || number <= 0 || !numericIDRegexp.MatchString(id) || len(id) > 10 {
++				return nil, fmt.Errorf("notification id %q is not a positive Odoo integer ID; copy it from `multica inbox list --output json`", arg)
++			}
++			id = strconv.FormatInt(number, 10)
++		} else if !uuidRegexp.MatchString(id) {
+ 			return nil, fmt.Errorf("notification id %q is not a full UUID; copy it from `multica inbox list --output json`", arg)
+ 		}
+ 		if !seen[id] {
+@@ -562,7 +573,7 @@ func runInboxItemWrites(cmd *cobra.Comma
+ 	if err != nil {
+ 		return err
+ 	}
+-	ids, err := inboxItemIDs(args)
++	ids, err := inboxItemIDs(args, os.Getenv("MULTICA_BACKEND_MODE") == "odoo")
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -614,6 +625,14 @@ func capitalize(s string) string {
+ 	return strings.ToUpper(s[:1]) + s[1:]
+ }
+ 
++func postInboxJSON(ctx context.Context, client *cli.APIClient, path string, body, response any) error {
++	// Odoo's database router reads JSON body parameters before dispatch.
++	if client.OdooBackend && body == nil {
++		body = struct{}{}
++	}
++	return client.PostJSON(ctx, path, body, response)
++}
++
+ // postInboxItem posts to one notification's action endpoint and returns the
+ // issue and change count the response names.
+ func postInboxItem(action string, body any) inboxItemCall {
+@@ -622,7 +641,7 @@ func postInboxItem(action string, body a
+ 			IssueID *string `json:"issue_id"`
+ 			Count   *int64  `json:"count"`
+ 		}
+-		if err := client.PostJSON(ctx, "/api/inbox/"+url.PathEscape(id)+"/"+action, body, &resp); err != nil {
++		if err := postInboxJSON(ctx, client, "/api/inbox/"+url.PathEscape(id)+"/"+action, body, &resp); err != nil {
+ 			return inboxWriteItem{}, err
+ 		}
+ 		// Older servers leave count out of read, unread, archive and unarchive;
+@@ -664,7 +683,7 @@ func runInboxBatch(cmd *cobra.Command, a
+ 	var resp struct {
+ 		Count int64 `json:"count"`
+ 	}
+-	if err := client.PostJSON(ctx, path, nil, &resp); err != nil {
++	if err := postInboxJSON(ctx, client, path, nil, &resp); err != nil {
+ 		return fmt.Errorf("%s: %w", strings.ReplaceAll(action, "_", " "), err)
+ 	}
+ 	return printInboxCount(output, inboxWriteResult{Action: action, Count: resp.Count}, past)
+@@ -753,7 +772,7 @@ func runInboxRead(cmd *cobra.Command, ar
+ 		var resp struct {
+ 			Count int64 `json:"count"`
+ 		}
+-		if err := client.PostJSON(ctx, "/api/inbox/issues/"+url.PathEscape(issue.ID)+"/read", nil, &resp); err != nil {
++		if err := postInboxJSON(ctx, client, "/api/inbox/issues/"+url.PathEscape(issue.ID)+"/read", nil, &resp); err != nil {
+ 			return fmt.Errorf("mark issue %s read: %w", issue.Display, err)
+ 		}
+ 		return printInboxCount(output, inboxWriteResult{Action: "read", Count: resp.Count, IssueID: issue.ID}, "marked read")
+--- /dev/null
++++ multica/server/cmd/multica/cmd_inbox_odoo_test.go
+@@ -0,0 +1,73 @@
++package main
++
++import (
++	"encoding/json"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"sync/atomic"
++	"testing"
++)
++
++func TestOdooInboxUsesIntegerIDsAndServerMetadata(t *testing.T) {
++	var calls atomic.Int32
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		calls.Add(1)
++		switch r.Method + " " + r.URL.Path {
++		case "GET /multica/agent/inbox":
++			reply(`[{"id":"18","issue_id":"23","issue_identifier":"TASK-23","actor":"member:Alice","title":"Test"}]`)(w, r)
++		case "GET /multica/agent/inbox/snoozed":
++			reply(`[{"item_id":"18","issue_id":"23","issue_identifier":"TASK-23","title":"Test"}]`)(w, r)
++		case "POST /multica/agent/inbox/18/read":
++			body, err := io.ReadAll(r.Body)
++			if err != nil || string(body) != "{}" {
++				t.Errorf("body = %q, err = %v", body, err)
++			}
++			reply(`{"issue_id":"23","count":2}`)(w, r)
++		default:
++			t.Errorf("unexpected request %s %s", r.Method, r.URL)
++			http.NotFound(w, r)
++		}
++	}))
++	defer server.Close()
++	t.Setenv("MULTICA_BACKEND_MODE", "odoo")
++	t.Setenv("MULTICA_SERVER_URL", server.URL)
++	t.Setenv("MULTICA_ODOO_API_KEY", "key")
++	t.Setenv("MULTICA_WORKSPACE_ID", "1")
++	t.Setenv("MULTICA_TOKEN", "token")
++	t.Setenv("MULTICA_TASK_ID", "")
++	t.Setenv("MULTICA_AGENT_ID", "")
++	t.Setenv("MULTICA_TASK_CREDENTIAL_FILE", "")
++
++	flags := map[string]string{"output": "json"}
++	out, err := runInboxCommand(t, registerInboxListFlags, runInboxList, nil, flags)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var active []inboxListItem
++	if err := json.Unmarshal([]byte(out), &active); err != nil || len(active) != 1 ||
++		active[0].ID != "18" || active[0].IssueIdentifier != "TASK-23" || active[0].Actor != "member:Alice" {
++		t.Fatalf("active = %s, err = %v", out, err)
++	}
++	out, err = runInboxCommand(t, registerInboxListFlags, runInboxList, nil, map[string]string{"output": "json", "snoozed": "true"})
++	if err != nil {
++		t.Fatal(err)
++	}
++	var snoozed []inboxSnoozedItem
++	if err := json.Unmarshal([]byte(out), &snoozed); err != nil || len(snoozed) != 1 ||
++		snoozed[0].ID != "18" || snoozed[0].IssueIdentifier != "TASK-23" || snoozed[0].Title != "Test" {
++		t.Fatalf("snoozed = %s, err = %v", out, err)
++	}
++	if _, err := runInboxCommand(t, registerInboxReadFlags, runInboxRead, []string{"18", "2147483648"}, flags); err == nil || calls.Load() != 2 {
++		t.Fatalf("invalid batch reached the server, calls = %d, err = %v", calls.Load(), err)
++	}
++	out, err = runInboxCommand(t, registerInboxReadFlags, runInboxRead, []string{"18", "018"}, flags)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var result inboxWriteResult
++	if err := json.Unmarshal([]byte(out), &result); err != nil || result.Count != 2 ||
++		len(result.Items) != 1 || result.Items[0].ID != "18" || calls.Load() != 3 {
++		t.Fatalf("read result = %s, calls = %d, err = %v", out, calls.Load(), err)
++	}
++}

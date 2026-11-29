@@ -1,7 +1,7 @@
-Index: b/server/cmd/multica/cmd_chat_wakeup.go
+Index: multica/server/cmd/multica/cmd_chat_wakeup.go
 ===================================================================
---- a/server/cmd/multica/cmd_chat_wakeup.go
-+++ b/server/cmd/multica/cmd_chat_wakeup.go
+--- multica.orig/server/cmd/multica/cmd_chat_wakeup.go
++++ multica/server/cmd/multica/cmd_chat_wakeup.go
 @@ -2,6 +2,7 @@ package main
  
  import (
@@ -32,10 +32,10 @@ Index: b/server/cmd/multica/cmd_chat_wakeup.go
  	return client, ctx, cancel, nil
  }
  
-Index: b/server/internal/daemon/execenv/runtime_config_sections.go
+Index: multica/server/internal/daemon/execenv/runtime_config_sections.go
 ===================================================================
---- a/server/internal/daemon/execenv/runtime_config_sections.go
-+++ b/server/internal/daemon/execenv/runtime_config_sections.go
+--- multica.orig/server/internal/daemon/execenv/runtime_config_sections.go
++++ multica/server/internal/daemon/execenv/runtime_config_sections.go
 @@ -631,7 +631,7 @@ func writeWorkflowHeader(b *strings.Buil
  // Room shape is run context rather than an agent/provider invariant, so it is
  // emitted by daemon.BuildPrompt instead of fragmenting this cached brief across
@@ -56,7 +56,7 @@ Index: b/server/internal/daemon/execenv/runtime_config_sections.go
  	b.WriteString("- Keep responses concise and direct\n\n")
  }
  
-@@ -762,7 +764,6 @@ func writeRecentCommentBlock(b *strings.
+@@ -773,7 +775,6 @@ func writeRecentCommentBlock(b *strings.
  	fmt.Fprintf(b, "  > %s\n", quoted)
  }
  
@@ -64,12 +64,12 @@ Index: b/server/internal/daemon/execenv/runtime_config_sections.go
  // writeWorkflowIssue emits stable instructions for all issue-bound runs.
  // Keep trigger IDs and per-turn facts in the user message to preserve prompt caching.
  // Status writes depend on advancing the issue's deliverable and use exact built-in
-@@ -1205,7 +1206,7 @@ func buildMetaSkillContentSlim(provider
+@@ -1226,7 +1227,7 @@ func buildMetaSkillContentSlim(provider
  	writeWorkflowHeader(&b)
  	switch kind {
  	case kindChat:
 -		writeWorkflowChat(&b)
 +		writeWorkflowChat(&b, ctx.BackendMode != "odoo")
+ 	case kindDocComment:
+ 		writeWorkflowDocComment(&b)
  	case kindQuickCreate:
- 		writeWorkflowQuickCreate(&b)
- 	case kindAutopilotRunOnly:

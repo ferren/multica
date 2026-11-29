@@ -2,7 +2,7 @@ Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -11813,6 +11813,7 @@ func convertSkillsForEnv(skills []SkillD
+@@ -11843,6 +11843,7 @@ func convertSkillsForEnv(skills []SkillD
  			Name:        s.Name,
  			Description: s.Description,
  			Content:     s.Content,
@@ -22,7 +22,7 @@ Index: multica/server/internal/daemon/execenv/context.go
  	"os"
  	"path/filepath"
  	"regexp"
-@@ -182,7 +183,13 @@ func writeContextFilesTracked(workDir, p
+@@ -183,7 +184,13 @@ func writeContextFilesTracked(workDir, p
  			}
  			// Codex skills are written to codex-home in Prepare; skip here.
  			if provider != "codex" {
@@ -37,7 +37,7 @@ Index: multica/server/internal/daemon/execenv/context.go
  				if err != nil {
  					return nil, fmt.Errorf("write skill files: %w", err)
  				}
-@@ -962,6 +969,58 @@ func sanitizeSkillName(name string) stri
+@@ -964,6 +971,58 @@ func sanitizeSkillName(name string) stri
  // overwrite user bytes (the bug PR #3444 review caught) or skip the
  // skill entirely (which would silently drop a Multica skill the agent
  // expects to see).
@@ -100,7 +100,7 @@ Index: multica/server/internal/daemon/execenv/execenv.go
 ===================================================================
 --- multica.orig/server/internal/daemon/execenv/execenv.go
 +++ multica/server/internal/daemon/execenv/execenv.go
-@@ -308,6 +308,11 @@ type SkillContextForEnv struct {
+@@ -309,6 +309,11 @@ type SkillContextForEnv struct {
  	Description string
  	Content     string
  	Files       []SkillFileContextForEnv
@@ -116,7 +116,7 @@ Index: multica/server/internal/daemon/types.go
 ===================================================================
 --- multica.orig/server/internal/daemon/types.go
 +++ multica/server/internal/daemon/types.go
-@@ -300,6 +300,13 @@ type SkillData struct {
+@@ -307,6 +307,13 @@ type SkillData struct {
  	SizeBytes   int64           `json:"size_bytes,omitempty"`
  	Content     string          `json:"content"`
  	Files       []SkillFileData `json:"files,omitempty"`

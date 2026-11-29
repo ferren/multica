@@ -1,3 +1,5 @@
+Index: multica/server/internal/cli/client.go
+===================================================================
 --- multica.orig/server/internal/cli/client.go
 +++ multica/server/internal/cli/client.go
 @@ -844,7 +844,7 @@ func (c *APIClient) ImportSkillFile(ctx
@@ -9,6 +11,8 @@
  	if err != nil {
  		return err
  	}
+Index: multica/server/internal/cli/client_test.go
+===================================================================
 --- multica.orig/server/internal/cli/client_test.go
 +++ multica/server/internal/cli/client_test.go
 @@ -301,6 +301,61 @@ func TestDownloadFile(t *testing.T) {

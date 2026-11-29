@@ -1,5 +1,7 @@
---- a/server/internal/daemon/odoo_wakeup_integration_test.go
-+++ b/server/internal/daemon/odoo_wakeup_integration_test.go
+Index: multica/server/internal/daemon/odoo_wakeup_integration_test.go
+===================================================================
+--- multica.orig/server/internal/daemon/odoo_wakeup_integration_test.go
++++ multica/server/internal/daemon/odoo_wakeup_integration_test.go
 @@ -113,7 +113,7 @@ func TestOdooWebsocketIntegration(t *tes
  		return d
  	}

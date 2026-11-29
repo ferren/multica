@@ -1,5 +1,7 @@
---- a/server/cmd/multica/cmd_issue_ask_human.go
-+++ b/server/cmd/multica/cmd_issue_ask_human.go
+Index: multica/server/cmd/multica/cmd_issue_ask_human.go
+===================================================================
+--- multica.orig/server/cmd/multica/cmd_issue_ask_human.go
++++ multica/server/cmd/multica/cmd_issue_ask_human.go
 @@ -1,7 +1,10 @@
  package main
  

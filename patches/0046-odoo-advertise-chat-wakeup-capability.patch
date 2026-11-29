@@ -1,8 +1,10 @@
---- a/server/internal/daemon/client.go
-+++ b/server/internal/daemon/client.go
-@@ -245,6 +245,7 @@ func daemonCommonCapabilities() []string
- 		protocol.DaemonCapabilityWorkflowStatusMapV1,
+Index: multica/server/internal/daemon/client.go
+===================================================================
+--- multica.orig/server/internal/daemon/client.go
++++ multica/server/internal/daemon/client.go
+@@ -247,6 +247,7 @@ func daemonCommonCapabilities() []string
  		protocol.DaemonCapabilityCLICommentSteerV1,
+ 		protocol.DaemonCapabilityDocCommentV1,
  		"odoo-human-reply-v1",
 +		"odoo-chat-wakeup-v1",
  	}

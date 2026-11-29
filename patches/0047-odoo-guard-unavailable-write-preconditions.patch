@@ -9,9 +9,11 @@ when they do not advertise support. Keep legacy writes without the flag.
 
 Issue: TASK-1-1-8
 Issue: TASK-1-1-9
---- a/server/cmd/multica/cmd_issue.go
-+++ b/server/cmd/multica/cmd_issue.go
-@@ -2974,6 +2974,9 @@ func runIssueCommentAdd(cmd *cobra.Comma
+Index: multica/server/cmd/multica/cmd_issue.go
+===================================================================
+--- multica.orig/server/cmd/multica/cmd_issue.go
++++ multica/server/cmd/multica/cmd_issue.go
+@@ -3023,6 +3023,9 @@ func runIssueCommentAdd(cmd *cobra.Comma
  		return err
  	}
  
@@ -21,7 +23,7 @@ Issue: TASK-1-1-9
  	// Use a longer timeout when attachments are present (file uploads can be slow).
  	timeout := cli.APITimeout()
  	steerInputs, _ := cmd.Flags().GetStringSlice("steer")
-@@ -2992,6 +2995,12 @@ func runIssueCommentAdd(cmd *cobra.Comma
+@@ -3041,6 +3044,12 @@ func runIssueCommentAdd(cmd *cobra.Comma
  		return fmt.Errorf("resolve issue: %w", err)
  	}
  	issueID := issueRef.ID
@@ -34,7 +36,7 @@ Issue: TASK-1-1-9
  
  	steerTargets, err := resolveSteerTargets(ctx, client, issueID, steerInputs, steerActive)
  	if err != nil {
-@@ -3009,26 +3018,47 @@ func runIssueCommentAdd(cmd *cobra.Comma
+@@ -3058,26 +3067,47 @@ func runIssueCommentAdd(cmd *cobra.Comma
  		return err
  	}
  	parentID, _ := cmd.Flags().GetString("parent")
@@ -94,7 +96,7 @@ Issue: TASK-1-1-9
  		if uploadErr != nil {
  			return fmt.Errorf("upload attachment %s: %w", att.path, uploadErr)
  		}
-@@ -3058,10 +3088,6 @@ func runIssueCommentAdd(cmd *cobra.Comma
+@@ -3107,10 +3137,6 @@ func runIssueCommentAdd(cmd *cobra.Comma
  	if len(attachmentIDs) > 0 {
  		body["attachment_ids"] = attachmentIDs
  	}
@@ -105,7 +107,7 @@ Issue: TASK-1-1-9
  	var result map[string]any
  	respHeaders, err := client.PostJSONWithHeaders(ctx, "/api/issues/"+issueID+"/comments", body, headers, &result)
  	if err != nil {
-@@ -3094,19 +3120,33 @@ func finishIssueCommentAdd(cmd *cobra.Co
+@@ -3143,19 +3169,33 @@ func finishIssueCommentAdd(cmd *cobra.Co
  	return cli.PrintJSON(os.Stdout, result)
  }
  
@@ -146,7 +148,7 @@ Issue: TASK-1-1-9
  }
  
  // commentAddDeliveryUncertain reports whether err leaves it unknown whether
-@@ -3138,10 +3178,9 @@ func commentAddRerunSafeHint(cmd *cobra.
+@@ -3187,10 +3227,9 @@ func commentAddRerunSafeHint(cmd *cobra.
  // same run, target and input produce the same key, so the server returns the
  // comment it already saved instead of posting a duplicate (GH #8221).
  //
@@ -160,8 +162,10 @@ Issue: TASK-1-1-9
  func deriveCommentIdempotencyKey(taskID, issueID, parentID, content string, steer []string, steerActive bool, attachments []pendingAttachment) string {
  	type attachmentInput struct {
  		Path   string `json:"path"`
+Index: multica/server/cmd/multica/cmd_odoo_write_preconditions_test.go
+===================================================================
 --- /dev/null
-+++ b/server/cmd/multica/cmd_odoo_write_preconditions_test.go
++++ multica/server/cmd/multica/cmd_odoo_write_preconditions_test.go
 @@ -0,0 +1,204 @@
 +package main
 +
@@ -367,8 +371,10 @@ Issue: TASK-1-1-9
 +		t.Fatal("supported Odoo must receive the conditional write")
 +	}
 +}
---- a/server/cmd/multica/cmd_skill.go
-+++ b/server/cmd/multica/cmd_skill.go
+Index: multica/server/cmd/multica/cmd_skill.go
+===================================================================
+--- multica.orig/server/cmd/multica/cmd_skill.go
++++ multica/server/cmd/multica/cmd_skill.go
 @@ -11,6 +11,7 @@ import (
  	"net/url"
  	"os"
@@ -481,8 +487,10 @@ Issue: TASK-1-1-9
  	if err := client.DeleteJSON(ctx, path); err != nil {
  		return skillWriteError("delete skill file", base, err)
  	}
---- a/server/cmd/multica/cmd_id_resolver.go
-+++ b/server/cmd/multica/cmd_id_resolver.go
+Index: multica/server/cmd/multica/cmd_id_resolver.go
+===================================================================
+--- multica.orig/server/cmd/multica/cmd_id_resolver.go
++++ multica/server/cmd/multica/cmd_id_resolver.go
 @@ -23,6 +23,8 @@ type resolvedID struct {
  	// Archived is set when the prefix matched only an archived candidate. A
  	// full UUID is not looked up, so it never sets this.
@@ -510,8 +518,10 @@ Issue: TASK-1-1-9
  }
  
  func looksLikeIssueIdentifier(input string) bool {
---- a/server/internal/cli/client.go
-+++ b/server/internal/cli/client.go
+Index: multica/server/internal/cli/client.go
+===================================================================
+--- multica.orig/server/internal/cli/client.go
++++ multica/server/internal/cli/client.go
 @@ -618,6 +618,12 @@ func (c *APIClient) UploadFile(ctx conte
  // issue exists, its `markdown_url` goes into the description, and the create
  // call binds it via `attachment_ids`.

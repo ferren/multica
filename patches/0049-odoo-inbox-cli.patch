@@ -1,3 +1,5 @@
+Index: multica/server/cmd/multica/cmd_inbox.go
+===================================================================
 --- multica.orig/server/cmd/multica/cmd_inbox.go
 +++ multica/server/cmd/multica/cmd_inbox.go
 @@ -292,22 +292,24 @@ func runInboxList(cmd *cobra.Command, _
@@ -131,6 +133,8 @@
  			return fmt.Errorf("mark issue %s read: %w", issue.Display, err)
  		}
  		return printInboxCount(output, inboxWriteResult{Action: "read", Count: resp.Count, IssueID: issue.ID}, "marked read")
+Index: multica/server/cmd/multica/cmd_inbox_odoo_test.go
+===================================================================
 --- /dev/null
 +++ multica/server/cmd/multica/cmd_inbox_odoo_test.go
 @@ -0,0 +1,73 @@

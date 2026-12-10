@@ -145,7 +145,7 @@ O Devin executa localmente por meio de `devin acp`, não em VMs do Devin na nuve
 </Accordion>
 <Accordion title="MiniMax Code" id="minimax-code">
 
-Instale uma versão suportada do Node.js (`>=22.19 <23` ou `>=24 <27`) e execute `npm install --global @minimax-ai/code@latest`. Uma instalação global do npm coloca `mcode` no caminho global de binários do npm; se `command -v mcode` ou `Get-Command mcode` não o encontrar, adicione esse caminho ao `PATH`. Em seguida, execute `mcode login`. O MiniMax Code controla a seleção do modelo; o Multica não pode sobrescrevê-la via ACP.
+Instale uma versão suportada do Node.js (`>=22.19 <23` ou `>=24 <27`) e execute `npm install --global @minimax-ai/code@latest`. Uma instalação global do npm coloca `mcode` no caminho global de binários do npm; se `command -v mcode` ou `Get-Command mcode` não o encontrar, adicione esse caminho ao `PATH`. Em seguida, execute `mcode login`. O seletor de modelos lista os modelos e os níveis de esforço de raciocínio que a CLI local do MCode informa, e o Multica aplica a escolha à sessão. Esse seletor foi verificado na 0.7.4; uma CLI que não informa nenhum deixa a lista vazia, e o registro do runtime continua exigindo apenas a 0.1.2.
 
 </Accordion>
 <Accordion title="Muse Code" id="muse-code">
@@ -167,7 +167,7 @@ Execute `reasonix setup` e configure um provedor e modelo padrão antes de inici
 
 Se o aplicativo desktop do Qoder funcionar mas uma execução local do Multica reportar erro de autenticação, teste o mesmo modelo com a Qoder CLI no host do daemon, usando o usuário do sistema operacional que executa o daemon. Encontrar o executável confirma apenas que o daemon consegue localizá-lo. A CLI inicia com o ambiente do daemon e quaisquer variáveis de ambiente configuradas para o agente. Credenciais disponíveis apenas para o aplicativo desktop do Qoder podem estar ausentes. Se a CLI também falhar, conclua o login da CLI ou a configuração do provedor antes de tentar novamente a execução no Multica.
 
-Um teste bem-sucedido no terminal pode estar usando credenciais carregadas pelo seu shell que o daemon nunca recebe. Se o seu provedor exigir uma chave ou token em uma variável de ambiente, defina-a no ambiente de inicialização do daemon e reinicie o daemon. Para credenciais de privilégio limitado, você também pode usar a aba **Ambiente** do agente. O Multica armazena os valores adicionados ali [em texto puro no banco de dados do servidor](/agents-create#environment-variables-and-credentials).
+Um teste bem-sucedido no terminal pode estar usando credenciais carregadas pelo seu shell que o daemon nunca recebe. Se o seu provedor exigir uma chave ou token em uma variável de ambiente, defina-a no ambiente de inicialização do daemon e reinicie o daemon. Para credenciais de privilégio limitado, você também pode usar a aba **Ambiente** do agente. O Multica armazena os valores adicionados ali [no banco de dados do servidor](/agents-create#environment-variables-and-credentials) (criptografados em repouso quando a criptografia KMS está configurada; em texto simples por padrão em instâncias self-hosted).
 
 </Accordion>
 </Accordions>

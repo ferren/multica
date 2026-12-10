@@ -2,17 +2,17 @@ Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -389,6 +389,7 @@ type workspaceState struct {
- 	allowedRepoURLs map[string]struct{}
- 	taskRepoURLs    map[string]struct{}
- 	taskRepoRefs    map[string]map[string]string // taskID -> repo URL -> checkout ref
-+	taskRepoDirs    map[string]map[string]string // taskID -> repo URL -> checkout subdirectory
- 	settings        json.RawMessage              // workspace settings (JSONB)
- 	repoRefreshMu   contextLock
+@@ -438,6 +438,7 @@ type workspaceState struct {
+ 	taskRepoURLs             map[string]struct{}
+ 	taskRepoRefs             map[string]map[string]string   // taskID -> repo URL -> checkout ref
+ 	taskRepoSparsePaths      map[string]map[string][]string // taskID -> repo URL -> sparse paths
++	taskRepoDirs             map[string]map[string]string   // taskID -> repo URL -> checkout subdirectory
+ 	settings                 json.RawMessage                // workspace settings (JSONB)
+ 	repoRefreshMu            contextLock
  	// coAuthorPublishMu serializes publication of the Co-authored-by verdict
-@@ -3719,6 +3720,9 @@ func (d *Daemon) registerTaskRepos(works
- 	if taskID != "" && ws.taskRepoRefs == nil {
- 		ws.taskRepoRefs = make(map[string]map[string]string)
+@@ -3929,6 +3930,9 @@ func (d *Daemon) registerTaskRepos(works
+ 	if taskID != "" && ws.taskRepoSparsePaths == nil {
+ 		ws.taskRepoSparsePaths = make(map[string]map[string][]string)
  	}
 +	if taskID != "" && ws.taskRepoDirs == nil {
 +		ws.taskRepoDirs = make(map[string]map[string]string)
@@ -20,9 +20,9 @@ Index: multica/server/internal/daemon/daemon.go
  	candidates := make([]repoCandidate, 0, len(repos))
  	for _, repo := range repos {
  		url := strings.TrimSpace(repo.URL)
-@@ -3737,6 +3741,12 @@ func (d *Daemon) registerTaskRepos(works
- 			if _, exists := ws.taskRepoRefs[taskID][url]; !exists {
- 				ws.taskRepoRefs[taskID][url] = strings.TrimSpace(repo.Ref)
+@@ -3957,6 +3961,12 @@ func (d *Daemon) registerTaskRepos(works
+ 					}
+ 				}
  			}
 +			if ws.taskRepoDirs[taskID] == nil {
 +				ws.taskRepoDirs[taskID] = make(map[string]string, len(repos))
@@ -33,8 +33,8 @@ Index: multica/server/internal/daemon/daemon.go
  		}
  		candidates = append(candidates, repoCandidate{
  			url:     url,
-@@ -3787,6 +3797,25 @@ func (d *Daemon) taskRepoDefaultRef(work
- 	return strings.TrimSpace(refs[repoURLForIdentity(refs, repoIdentity(repoURL))])
+@@ -4043,6 +4053,25 @@ func (d *Daemon) taskRepoDefaultSparsePa
+ 	return lookup(ws.workspaceRepoSparsePaths)
  }
  
 +// taskRepoDirectory returns the configured checkout subdirectory (relative to
@@ -59,24 +59,23 @@ Index: multica/server/internal/daemon/daemon.go
  func (d *Daemon) clearTaskRepoRefs(workspaceID, taskID string) {
  	taskID = strings.TrimSpace(taskID)
  	if taskID == "" {
-@@ -11433,7 +11462,7 @@ func convertReposForEnv(repos []RepoData
- 	}
- 	result := make([]execenv.RepoContextForEnv, len(repos))
- 	for i, r := range repos {
--		result[i] = execenv.RepoContextForEnv{URL: r.URL, Description: r.Description, Ref: r.Ref}
-+		result[i] = execenv.RepoContextForEnv{URL: r.URL, Description: r.Description, Ref: r.Ref, Directory: r.Directory}
+@@ -11958,6 +11987,7 @@ func convertReposForEnv(repos []RepoData
+ 			Description: r.Description,
+ 			Ref:         r.Ref,
+ 			SparsePaths: append([]string(nil), r.SparsePaths...),
++			Directory:   r.Directory,
+ 		}
  	}
  	return result
- }
 Index: multica/server/internal/daemon/execenv/execenv.go
 ===================================================================
 --- multica.orig/server/internal/daemon/execenv/execenv.go
 +++ multica/server/internal/daemon/execenv/execenv.go
-@@ -21,6 +21,7 @@ type RepoContextForEnv struct {
- 	URL         string // remote URL
- 	Description string // optional repo description
- 	Ref         string // optional default checkout ref for this task
-+	Directory   string // optional checkout subdirectory (relative to task workdir)
+@@ -22,6 +22,7 @@ type RepoContextForEnv struct {
+ 	Description string   // optional repo description
+ 	Ref         string   // optional default checkout ref for this task
+ 	SparsePaths []string // optional default cone-mode sparse-checkout directories
++	Directory   string   // optional checkout subdirectory (relative to task workdir)
  }
  
  // ProjectResourceForEnv describes a single resource attached to the issue's
@@ -84,7 +83,7 @@ Index: multica/server/internal/daemon/execenv/runtime_config_sections.go
 ===================================================================
 --- multica.orig/server/internal/daemon/execenv/runtime_config_sections.go
 +++ multica/server/internal/daemon/execenv/runtime_config_sections.go
-@@ -476,6 +476,11 @@ func writeRepositories(b *strings.Builde
+@@ -521,6 +521,11 @@ func writeRepositories(b *strings.Builde
  		if repo.Description != "" {
  			line += " — " + repo.Description
  		}
@@ -100,8 +99,8 @@ Index: multica/server/internal/daemon/health.go
 ===================================================================
 --- multica.orig/server/internal/daemon/health.go
 +++ multica/server/internal/daemon/health.go
-@@ -564,11 +564,16 @@ func (d *Daemon) repoCheckoutHandler() h
- 			checkoutRef = d.taskRepoDefaultRef(req.WorkspaceID, req.TaskID, req.URL)
+@@ -928,11 +928,16 @@ func (d *Daemon) repoCheckoutHandler() h
+ 			}
  		}
  
 +		// Server-authoritative checkout subdirectory (backend setting), looked up
@@ -121,7 +120,7 @@ Index: multica/server/internal/daemon/repocache/cache.go
 ===================================================================
 --- multica.orig/server/internal/daemon/repocache/cache.go
 +++ multica/server/internal/daemon/repocache/cache.go
-@@ -851,6 +851,7 @@ type WorktreeParams struct {
+@@ -927,6 +927,7 @@ type WorktreeParams struct {
  	RepoURL             string // remote URL to look up in the cache
  	WorkDir             string // parent directory for the worktree (e.g. task workdir)
  	Ref                 string // optional branch, tag, or commit to base the worktree on
@@ -129,7 +128,7 @@ Index: multica/server/internal/daemon/repocache/cache.go
  	AgentName           string // for branch naming
  	TaskID              string // for branch naming uniqueness
  	CoAuthoredByEnabled bool   // install prepare-commit-msg hook for Co-authored-by trailer
-@@ -1001,9 +1002,21 @@ func (c *Cache) CreateWorktreeContext(ct
+@@ -1097,9 +1098,21 @@ func (c *Cache) CreateWorktreeContext(ct
  	// Build branch name: agent/{sanitized-name}/{task-id}
  	branchName := fmt.Sprintf("agent/%s/%s", sanitizeName(params.AgentName), taskKey(params.TaskID))
  
@@ -153,7 +152,7 @@ Index: multica/server/internal/daemon/repocache/cache.go
  
  	if reason := orphanedWorktreeReason(worktreePath); reason != "" {
  		movedTo, err := moveAside(worktreePath)
-@@ -2464,6 +2477,27 @@ func excludeFromGitContext(ctx context.C
+@@ -2700,6 +2713,27 @@ func excludeFromGitContext(ctx context.C
  	return nil
  }
  
@@ -185,10 +184,10 @@ Index: multica/server/internal/daemon/types.go
 ===================================================================
 --- multica.orig/server/internal/daemon/types.go
 +++ multica/server/internal/daemon/types.go
-@@ -41,6 +41,11 @@ type RepoData struct {
- 	URL         string `json:"url"`
- 	Description string `json:"description,omitempty"`
- 	Ref         string `json:"ref,omitempty"`
+@@ -42,6 +42,11 @@ type RepoData struct {
+ 	Description string   `json:"description,omitempty"`
+ 	Ref         string   `json:"ref,omitempty"`
+ 	SparsePaths []string `json:"sparse_paths,omitempty"`
 +	// Directory is an optional checkout subdirectory (relative to the task
 +	// workdir) configured for this repo on the backend. Empty falls back to the
 +	// repo name derived from the URL. Used by the Odoo backend's per-repo

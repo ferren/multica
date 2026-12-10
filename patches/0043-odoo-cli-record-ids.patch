@@ -2,7 +2,7 @@ Index: multica/server/cmd/multica/cmd_autopilot.go
 ===================================================================
 --- multica.orig/server/cmd/multica/cmd_autopilot.go
 +++ multica/server/cmd/multica/cmd_autopilot.go
-@@ -1246,8 +1246,8 @@ func resolveAutopilotAssigneeFromFlags(c
+@@ -1248,8 +1248,8 @@ func resolveAutopilotAssigneeFromFlags(c
  	if squadIDSet {
  		id, _ := cmd.Flags().GetString("squad-id")
  		id = strings.TrimSpace(id)
@@ -13,7 +13,7 @@ Index: multica/server/cmd/multica/cmd_autopilot.go
  		}
  		return "squad", id, true, nil
  	}
-@@ -1267,6 +1267,7 @@ func resolveAutopilotAssigneeFromFlags(c
+@@ -1269,6 +1269,7 @@ func resolveAutopilotAssigneeFromFlags(c
  
  // uuidRegexp matches a canonical UUID (8-4-4-4-12 hex).
  var uuidRegexp = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -21,7 +21,7 @@ Index: multica/server/cmd/multica/cmd_autopilot.go
  // numericIDRegexp matches a pure positive integer. The Odoo backend keys records
  // by integer ID rather than UUID, so in that mode a bare number is a direct ID.
  var numericIDRegexp = regexp.MustCompile(`^[0-9]+$`)
-@@ -1281,7 +1282,6 @@ func looksLikeDirectID(s string) bool {
+@@ -1283,7 +1284,6 @@ func looksLikeDirectID(s string) bool {
  	return os.Getenv("MULTICA_BACKEND_MODE") == "odoo" && numericIDRegexp.MatchString(strings.TrimSpace(s))
  }
  
@@ -33,7 +33,7 @@ Index: multica/server/cmd/multica/cmd_view.go
 ===================================================================
 --- multica.orig/server/cmd/multica/cmd_view.go
 +++ multica/server/cmd/multica/cmd_view.go
-@@ -99,7 +99,7 @@ func resolveIssueView(ctx context.Contex
+@@ -100,7 +100,7 @@ func resolveIssueView(ctx context.Contex
  	if ref == "" {
  		return nil, fmt.Errorf("view is required")
  	}

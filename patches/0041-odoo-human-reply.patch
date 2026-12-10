@@ -2,7 +2,7 @@ Index: multica/server/cmd/multica/cmd_issue.go
 ===================================================================
 --- multica.orig/server/cmd/multica/cmd_issue.go
 +++ multica/server/cmd/multica/cmd_issue.go
-@@ -1050,6 +1050,8 @@ func runIssueList(cmd *cobra.Command, _
+@@ -1090,6 +1090,8 @@ func runIssueList(cmd *cobra.Command, _
  	switch {
  	case returned == 0:
  		// An empty page ends a walk whatever total says.
@@ -106,7 +106,7 @@ Index: multica/server/internal/daemon/client.go
 ===================================================================
 --- multica.orig/server/internal/daemon/client.go
 +++ multica/server/internal/daemon/client.go
-@@ -246,6 +246,7 @@ func daemonCommonCapabilities() []string
+@@ -256,6 +256,7 @@ func daemonCommonCapabilities() []string
  		protocol.DaemonCapabilityWorkflowStatusMapV1,
  		protocol.DaemonCapabilityCLICommentSteerV1,
  		protocol.DaemonCapabilityDocCommentV1,
@@ -114,7 +114,7 @@ Index: multica/server/internal/daemon/client.go
  	}
  }
  
-@@ -760,6 +761,10 @@ func (c *Client) MarkTaskWaitingLocalDir
+@@ -780,6 +781,10 @@ func (c *Client) MarkTaskWaitingLocalDir
  
  // TaskCancelAck is the payload of the daemon's cancel acknowledgement.
  type TaskCancelAck struct {
@@ -125,7 +125,7 @@ Index: multica/server/internal/daemon/client.go
  	// Nil is an older daemon with no explicit cleanup acknowledgement.
  	ProcessCleanupConfirmed *bool
  	// BranchName: a cancelled worktree task has already finalized — its
-@@ -795,6 +800,12 @@ type TaskCancelAck struct {
+@@ -815,6 +820,12 @@ type TaskCancelAck struct {
  // The server never overwrites already-recorded values, so replays are safe.
  func (c *Client) AckTaskCancelled(ctx context.Context, taskID string, ack TaskCancelAck) error {
  	body := map[string]any{}
@@ -142,7 +142,7 @@ Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -6418,7 +6418,7 @@ func shouldInterruptAgent(status string,
+@@ -6693,7 +6693,7 @@ func shouldInterruptAgent(status string,
  	// part of isAgentTaskTerminal — that set drives GC cleanup (gc.go), and a
  	// paused task's workdir/session must survive so resume can continue it. Only
  	// the live-agent interrupt decision widens to include "paused".
@@ -151,7 +151,7 @@ Index: multica/server/internal/daemon/daemon.go
  }
  
  // watchTaskCancellation polls the server for the task's status on the given
-@@ -6643,7 +6643,7 @@ func (d *Daemon) handleTask(ctx context.
+@@ -6932,7 +6932,7 @@ func (d *Daemon) handleTaskWithPendingEn
  		// RetiredSessionID rides along too: a resumed session the run never
  		// got a single message out of must not stay this issue's resume
  		// pointer (MUL-8188).
@@ -160,7 +160,7 @@ Index: multica/server/internal/daemon/daemon.go
  		if ackErr := d.client.AckTaskCancelled(finalCtx, task.ID, ack); ackErr != nil {
  			taskLog.Warn("cancel ack failed; server sweeper will finalize", "error", ackErr)
  		}
-@@ -6694,7 +6694,7 @@ func (d *Daemon) handleTask(ctx context.
+@@ -6985,7 +6985,7 @@ func (d *Daemon) handleTaskWithPendingEn
  		// completed/failed rows the complete/fail callback is the
  		// authoritative channel and a stale run's late ack must not touch
  		// them.
@@ -168,8 +168,8 @@ Index: multica/server/internal/daemon/daemon.go
 +		if ackErr := d.client.AckTaskCancelled(finalCtx, task.ID, d.taskInterruptionAcknowledgement(task, result, nil, provider)); ackErr != nil {
  			taskLog.Warn("cancel ack failed; server sweeper will finalize", "error", ackErr)
  		}
- 		return
-@@ -6781,6 +6781,19 @@ func (e *environmentSetupError) Unwrap()
+ 		terminalSummaryPhase = "cancelled"
+@@ -7078,6 +7078,19 @@ func (e *environmentSetupError) Unwrap()
  // except taskRunFailureReason.
  func asEnvironmentSetupFailure(err error) error { return &environmentSetupError{err: err} }
  

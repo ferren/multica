@@ -52,3 +52,4 @@
 0050-odoo-skill-archive-import-route.patch
 0051-odoo-guard-unavailable-doc-visibility.patch
 0052-odoo-retain-task-root-index-without-gc-status.patch
+0053-odoo-list-extension-commands-in-root-help.patch

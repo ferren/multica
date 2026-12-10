@@ -1,0 +1,49 @@
+--- multica.orig/server/internal/daemon/daemon.go
++++ multica/server/internal/daemon/daemon.go
+@@ -3977,8 +3977,8 @@ func (d *Daemon) registerTaskRepos(works
+ 			if _, exists := ws.taskRepoRefs[taskID][url]; !exists {
+ 				ws.taskRepoRefs[taskID][url] = strings.TrimSpace(repo.Ref)
+ 			}
+-			if len(repo.SparsePaths) > 0 {
+-				if norm, err := repocache.NormalizeSparsePaths(repo.SparsePaths); err == nil && len(norm) > 0 {
++			if repo.SparsePaths != nil {
++				if norm, err := repocache.NormalizeSparsePaths(repo.SparsePaths); err == nil {
+ 					if ws.taskRepoSparsePaths[taskID] == nil {
+ 						ws.taskRepoSparsePaths[taskID] = make(map[string][]string, len(repos))
+ 					}
+@@ -4057,26 +4057,24 @@ func (d *Daemon) taskRepoDefaultSparsePa
+ 	if !ok {
+ 		return nil
+ 	}
+-	lookup := func(m map[string][]string) []string {
+-		if len(m) == 0 {
+-			return nil
++	lookup := func(m map[string][]string) ([]string, bool) {
++		if paths, ok := m[repoURL]; ok {
++			return append([]string(nil), paths...), true
+ 		}
+-		if paths, ok := m[repoURL]; ok && len(paths) > 0 {
+-			return append([]string(nil), paths...)
++		if key := repoURLForIdentity(m, identity); key != "" {
++			return append([]string(nil), m[key]...), true
+ 		}
+-		if key := repoURLForIdentity(m, identity); key != "" && len(m[key]) > 0 {
+-			return append([]string(nil), m[key]...)
+-		}
+-		return nil
++		return nil, false
+ 	}
+ 	// Task-scoped defaults (e.g. project github_repo resource) take precedence
+ 	// over workspace-level repo defaults.
+ 	if taskID != "" && ws.taskRepoSparsePaths != nil {
+-		if paths := lookup(ws.taskRepoSparsePaths[taskID]); len(paths) > 0 {
++		if paths, exists := lookup(ws.taskRepoSparsePaths[taskID]); exists {
+ 			return paths
+ 		}
+ 	}
+-	return lookup(ws.workspaceRepoSparsePaths)
++	paths, _ := lookup(ws.workspaceRepoSparsePaths)
++	return paths
+ }
+ 
+ // taskRepoDirectory returns the configured checkout subdirectory (relative to

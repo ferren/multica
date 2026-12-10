@@ -53,3 +53,8 @@
 0051-odoo-guard-unavailable-doc-visibility.patch
 0052-odoo-retain-task-root-index-without-gc-status.patch
 0053-odoo-list-extension-commands-in-root-help.patch
+0054-odoo-doc-visibility-capability.patch
+0055-odoo-task-supplement-routes.patch
+0056-odoo-github-installation-token-route.patch
+0057-odoo-honor-explicit-full-checkout.patch
+0058-odoo-load-runtime-profiles-on-connect.patch

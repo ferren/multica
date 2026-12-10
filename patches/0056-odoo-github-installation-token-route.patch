@@ -1,0 +1,11 @@
+--- multica.orig/server/internal/daemon/client.go
++++ multica/server/internal/daemon/client.go
+@@ -1545,7 +1545,7 @@ func (c *Client) IssueGitHubReposToken(c
+ 	} else {
+ 		body["repo_urls"] = repoURLs
+ 	}
+-	err := c.postJSON(ctx, fmt.Sprintf("/api/daemon/workspaces/%s/github/repo-token", workspaceID), body, &resp)
++	err := c.postJSON(ctx, fmt.Sprintf("%s/daemon/workspaces/%s/github/repo-token", c.pathPrefix, workspaceID), body, &resp)
+ 	if err != nil {
+ 		var reqErr *requestError
+ 		if errors.As(err, &reqErr) && (reqErr.StatusCode == http.StatusNotFound || reqErr.StatusCode == http.StatusMethodNotAllowed) {

@@ -1,0 +1,15 @@
+--- multica.orig/server/internal/daemon/daemon.go
++++ multica/server/internal/daemon/daemon.go
+@@ -2482,6 +2482,12 @@ func (d *Daemon) connectDaemon(ctx conte
+ 			"version": version,
+ 		})
+ 	}
++	// Odoo binds this daemon to an app before individual workspaces are
++	// discovered. Workspace 0 asks for the authenticated app's own profiles.
++	profileCtx, cancelProfiles := context.WithTimeout(ctx, 5*time.Second)
++	var failedProfiles []map[string]string
++	d.appendProfileRuntimes(profileCtx, "0", &runtimes, &failedProfiles)
++	cancelProfiles()
+ 	if len(runtimes) == 0 {
+ 		return fmt.Errorf("no agent runtimes detected: install claude or another supported agent CLI")
+ 	}

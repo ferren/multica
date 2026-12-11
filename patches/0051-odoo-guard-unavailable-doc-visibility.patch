@@ -1,0 +1,184 @@
+Index: multica/server/cmd/multica/cmd_doc.go
+===================================================================
+--- multica.orig/server/cmd/multica/cmd_doc.go
++++ multica/server/cmd/multica/cmd_doc.go
+@@ -267,8 +267,18 @@ type docTree struct {
+ 	Docs    []map[string]any `json:"docs"`
+ }
+ 
++func requireDocScope(client *cli.APIClient, scope string) error {
++	if client.OdooBackend && scope == "private" {
++		return fmt.Errorf("private Docs are unavailable on this Odoo backend")
++	}
++	return nil
++}
++
+ func fetchDocTree(ctx context.Context, client *cli.APIClient, scope string) (docTree, error) {
+ 	var tree docTree
++	if err := requireDocScope(client, scope); err != nil {
++		return tree, err
++	}
+ 	path := "/api/docs"
+ 	if scope != "" {
+ 		params := url.Values{}
+@@ -452,6 +462,9 @@ func runDocSearch(cmd *cobra.Command, ar
+ 	params := url.Values{}
+ 	params.Set("q", args[0])
+ 	if scope, _ := cmd.Flags().GetString("scope"); scope != "" {
++		if err := requireDocScope(client, scope); err != nil {
++			return err
++		}
+ 		params.Set("scope", scope)
+ 	}
+ 	if v, _ := cmd.Flags().GetInt("limit"); v > 0 {
+@@ -492,6 +505,14 @@ func runDocSearch(cmd *cobra.Command, ar
+ 	return nil
+ }
+ 
++func docWriteVisibility(cmd *cobra.Command, client *cli.APIClient) (string, error) {
++	visibility, _ := cmd.Flags().GetString("visibility")
++	if client.OdooBackend && visibility != "" && visibility != "workspace" {
++		return "", fmt.Errorf("Odoo Docs only support workspace visibility")
++	}
++	return visibility, nil
++}
++
+ func runDocMove(cmd *cobra.Command, args []string) error {
+ 	destination, _ := cmd.Flags().GetString("folder")
+ 	if strings.TrimSpace(destination) == "" {
+@@ -501,6 +522,10 @@ func runDocMove(cmd *cobra.Command, args
+ 	if err != nil {
+ 		return err
+ 	}
++	visibility, err := docWriteVisibility(cmd, client)
++	if err != nil {
++		return err
++	}
+ 	ctx, cancel := cli.APIContext(context.Background())
+ 	defer cancel()
+ 
+@@ -513,8 +538,8 @@ func runDocMove(cmd *cobra.Command, args
+ 		return err
+ 	}
+ 	body := map[string]any{"folder_id": folder}
+-	if vis, _ := cmd.Flags().GetString("visibility"); vis != "" {
+-		body["visibility"] = vis
++	if visibility != "" {
++		body["visibility"] = visibility
+ 	}
+ 	var doc map[string]any
+ 	if err := client.PostJSON(ctx, "/api/docs/"+id+"/move", body, &doc); err != nil {
+@@ -561,6 +586,10 @@ func runDocCreate(cmd *cobra.Command, _
+ 	if err != nil {
+ 		return err
+ 	}
++	visibility, err := docWriteVisibility(cmd, client)
++	if err != nil {
++		return err
++	}
+ 	ctx, cancel := cli.APIContext(context.Background())
+ 	defer cancel()
+ 
+@@ -575,8 +604,8 @@ func runDocCreate(cmd *cobra.Command, _
+ 		}
+ 		body["folder_id"] = folder
+ 	}
+-	if v, _ := cmd.Flags().GetString("visibility"); v != "" {
+-		body["visibility"] = v
++	if visibility != "" {
++		body["visibility"] = visibility
+ 	}
+ 	var doc map[string]any
+ 	if err := client.PostJSON(ctx, "/api/docs", body, &doc); err != nil {
+@@ -976,6 +1005,10 @@ func runDocFolderCreate(cmd *cobra.Comma
+ 	if err != nil {
+ 		return err
+ 	}
++	visibility, err := docWriteVisibility(cmd, client)
++	if err != nil {
++		return err
++	}
+ 	ctx, cancel := cli.APIContext(context.Background())
+ 	defer cancel()
+ 
+@@ -987,8 +1020,8 @@ func runDocFolderCreate(cmd *cobra.Comma
+ 		}
+ 		body["parent_id"] = parent
+ 	}
+-	if v, _ := cmd.Flags().GetString("visibility"); v != "" {
+-		body["visibility"] = v
++	if visibility != "" {
++		body["visibility"] = visibility
+ 	}
+ 	var folder map[string]any
+ 	if err := client.PostJSON(ctx, "/api/doc-folders", body, &folder); err != nil {
+@@ -1033,6 +1066,10 @@ func runDocFolderMove(cmd *cobra.Command
+ 	if err != nil {
+ 		return err
+ 	}
++	visibility, err := docWriteVisibility(cmd, client)
++	if err != nil {
++		return err
++	}
+ 	ctx, cancel := cli.APIContext(context.Background())
+ 	defer cancel()
+ 
+@@ -1045,8 +1082,8 @@ func runDocFolderMove(cmd *cobra.Command
+ 		return err
+ 	}
+ 	body := map[string]any{"parent_id": parent}
+-	if vis, _ := cmd.Flags().GetString("visibility"); vis != "" {
+-		body["visibility"] = vis
++	if visibility != "" {
++		body["visibility"] = visibility
+ 	}
+ 	var folder map[string]any
+ 	if err := client.PostJSON(ctx, "/api/doc-folders/"+id+"/move", body, &folder); err != nil {
+Index: multica/server/cmd/multica/cmd_doc_test.go
+===================================================================
+--- multica.orig/server/cmd/multica/cmd_doc_test.go
++++ multica/server/cmd/multica/cmd_doc_test.go
+@@ -845,3 +845,43 @@ func TestDocScopeAndVisibilityFlags(t *t
+ 		t.Fatalf("doc folder move sent %s %s %v", gotMethod, gotPath, gotBody)
+ 	}
+ }
++
++func TestOdooPrivateDocCommandsRejectBeforeSendingRequest(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
++		w.WriteHeader(http.StatusInternalServerError)
++	}))
++	defer srv.Close()
++
++	t.Setenv("MULTICA_BACKEND_MODE", "odoo")
++	t.Setenv("MULTICA_SERVER_URL", srv.URL)
++	t.Setenv("MULTICA_WORKSPACE_ID", "1")
++	t.Setenv("MULTICA_TOKEN", "test-token")
++
++	tests := []struct {
++		name string
++		run  func(*cobra.Command, []string) error
++		flag string
++		want string
++	}{
++		{"list", runDocList, "scope", "private Docs are unavailable"},
++		{"search", runDocSearch, "scope", "private Docs are unavailable"},
++		{"folder list", runDocFolderList, "scope", "private Docs are unavailable"},
++		{"create", runDocCreate, "visibility", "only support workspace visibility"},
++		{"move", runDocMove, "visibility", "only support workspace visibility"},
++		{"folder create", runDocFolderCreate, "visibility", "only support workspace visibility"},
++		{"folder move", runDocFolderMove, "visibility", "only support workspace visibility"},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			cmd := &cobra.Command{Use: tt.name}
++			cmd.Flags().String(tt.flag, "private", "")
++			cmd.Flags().String("title", "Private draft", "")
++			cmd.Flags().String("folder", "root", "")
++			cmd.Flags().String("parent", "root", "")
++			if err := tt.run(cmd, []string{"1"}); err == nil || !strings.Contains(err.Error(), tt.want) {
++				t.Fatalf("error = %v, want %q", err, tt.want)
++			}
++		})
++	}
++}

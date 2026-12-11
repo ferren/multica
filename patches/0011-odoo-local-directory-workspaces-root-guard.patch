@@ -2,7 +2,7 @@ Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -6796,7 +6796,7 @@ func (d *Daemon) acquireLocalDirectoryLo
+@@ -7093,7 +7093,7 @@ func (d *Daemon) acquireLocalDirectoryLo
  			taskLog.Error("fail task after local_directory validation error", "error", failErr)
  		}
  	}
@@ -11,7 +11,7 @@ Index: multica/server/internal/daemon/daemon.go
  		reportInvalidPath(err)
  		return nil, true
  	}
-@@ -6973,7 +6973,7 @@ func (d *Daemon) acquireLocalDirectoryLo
+@@ -7272,7 +7272,7 @@ func (d *Daemon) acquireLocalDirectoryLo
  	// The linked directory can move while this task is queued. Check again
  	// before execution setup creates context files at the old path.
  	if waitCounted {

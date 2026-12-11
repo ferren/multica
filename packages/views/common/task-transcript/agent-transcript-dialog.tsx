@@ -122,6 +122,7 @@ import {
 } from "./detail-surfaces";
 import { languageForPath } from "./diff-highlight";
 import { useLocale, useT } from "../../i18n";
+import { callDetailsHidden, HiddenDetails, HiddenDetailsNotice } from "./tool-details-hidden";
 import {
   formatTokens,
   hasTokenFigure,
@@ -851,7 +852,7 @@ export function AgentTranscriptDialog({
       case "running":
         return (
           <span className={cn(base, "bg-info/15 text-info")}>
-            <Loader2 className="h-3 w-3 animate-spin" />
+            <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
             {t(($) => $.transcript.status_running)}
           </span>
         );
@@ -1371,7 +1372,7 @@ export function AgentTranscriptDialog({
               <div className="flex h-full items-center justify-center text-body text-muted-foreground">
                 {isLive && steps.length === 0 ? (
                   <div className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                     {t(($) => $.transcript.waiting_events)}
                   </div>
                 ) : purge ? (
@@ -1456,7 +1457,7 @@ export function AgentTranscriptDialog({
             <AlertDialogFooter>
               <AlertDialogCancel disabled={purging}>{t(($) => $.transcript.purge_cancel)}</AlertDialogCancel>
               <AlertDialogAction variant="destructive" disabled={purging} aria-busy={purging} onClick={handlePurge}>
-                {purging && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {purging && <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
                 {t(($) => $.transcript.purge_confirm_action)}
               </AlertDialogAction>
             </AlertDialogFooter>
@@ -1689,7 +1690,7 @@ function DurationCell({ ms, pending }: { ms?: number; pending?: boolean }) {
   if (pending) {
     return (
       <span className="shrink-0 pt-0.5 text-micro text-info" title={t(($) => $.transcript.step_running)}>
-        <Loader2 aria-hidden className="h-3 w-3 animate-spin" />
+        <Loader2 aria-hidden className="h-3 w-3 animate-spin motion-reduce:animate-none" />
         <span className="sr-only">{t(($) => $.transcript.step_running)}</span>
       </span>
     );
@@ -1874,7 +1875,7 @@ function GroupRow({
         <ChevronRight
           aria-hidden
           className={cn(
-            "mt-1 h-3 w-3 shrink-0 text-faint-foreground transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+            "mt-1 h-3 w-3 shrink-0 text-faint-foreground transition-transform duration-150 ease-ui-out motion-reduce:transition-none",
             expanded && "rotate-90",
           )}
         />
@@ -1947,22 +1948,6 @@ function callSummary(step: TraceCallStep, labels: TraceSummaryLabels): string {
 
 function firstLineOf(value: string | undefined): string {
   return value?.split("\n").find((line) => line.trim().length > 0) ?? "";
-}
-
-/** The agent restricts its tool details and the server withheld this call's. */
-function callDetailsHidden(step: TraceCallStep): boolean {
-  return step.call?.detailsHidden === true || step.result?.detailsHidden === true;
-}
-
-/** Stands in for a call's argument when the viewer may not read it. */
-function HiddenDetails() {
-  const { t } = useT("agents");
-  return (
-    <span className="inline-flex items-center gap-1 font-sans text-faint-foreground">
-      <Lock aria-hidden className="h-3 w-3" />
-      {t(($) => $.transcript.tool_details_hidden_value)}
-    </span>
-  );
 }
 
 // ─── Inspector ──────────────────────────────────────────────────────────────
@@ -2070,12 +2055,7 @@ function StepInspector({
           {detailsHidden ? (
             <div className="flex flex-col items-center gap-1.5 px-6 py-12 text-center">
               <Lock aria-hidden className="mb-1 h-4 w-4 text-faint-foreground" />
-              <p className="text-caption font-medium text-foreground">
-                {t(($) => $.transcript.tool_details_hidden_title)}
-              </p>
-              <p className="text-caption text-muted-foreground">
-                {t(($) => $.transcript.tool_details_hidden_body)}
-              </p>
+              <HiddenDetailsNotice className="contents" />
             </div>
           ) : call ? (
             <>

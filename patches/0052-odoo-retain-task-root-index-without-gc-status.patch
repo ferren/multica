@@ -1,0 +1,64 @@
+Index: multica/server/internal/daemon/gc.go
+===================================================================
+--- multica.orig/server/internal/daemon/gc.go
++++ multica/server/internal/daemon/gc.go
+@@ -145,7 +145,8 @@ func (d *Daemon) runGCWithContext(ctx co
+ 			}
+ 			status, statusErr := d.client.GetTaskGCCheck(ctx, taskID)
+ 			if statusErr != nil {
+-				return isAccessNotFound(statusErr)
++				// A 404 from Odoo can mean the task gc-check route is absent.
++				return d.cfg.BackendMode != "odoo" && isAccessNotFound(statusErr)
+ 			}
+ 			return isAgentTaskTerminal(status.Status)
+ 		})
+Index: multica/server/internal/daemon/gc_policy_test.go
+===================================================================
+--- multica.orig/server/internal/daemon/gc_policy_test.go
++++ multica/server/internal/daemon/gc_policy_test.go
+@@ -1033,3 +1033,45 @@ func TestMaintainRepoCache_DefersWhilePe
+ 		t.Fatalf("heavy maintenance should complete once pendingEnvRootMarks == 0, stat err = %v", err)
+ 	}
+ }
++
++func TestOdooGCRetainsTaskRootRecordWhenStatusIsUnavailable(t *testing.T) {
++	home := t.TempDir()
++	t.Setenv("HOME", home)
++	t.Setenv("USERPROFILE", home)
++
++	const statusPath = "/multica/daemon/tasks/42/gc-check"
++	mux := http.NewServeMux()
++	mux.HandleFunc(statusPath, func(w http.ResponseWriter, r *http.Request) {
++		http.NotFound(w, r)
++	})
++	d := newGCTestDaemon(t, mux)
++	d.cfg.BackendMode = "odoo"
++	d.client.SetPathPrefix("/multica")
++	params := execenv.RootDirParams{
++		WorkspacesRoot:  d.cfg.WorkspacesRoot,
++		WorkspaceID:     "1",
++		WorkspaceSlug:   "Workspace",
++		TaskID:          "42",
++		IssueIdentifier: "TASK-1",
++	}
++	frozen, err := execenv.ResolveRootDir(params)
++	if err != nil {
++		t.Fatal(err)
++	}
++	records, err := filepath.Glob(filepath.Join(params.WorkspacesRoot, ".task_roots", "*", "root.json"))
++	if err != nil || len(records) != 1 {
++		t.Fatalf("expected one frozen root record, got %v, %v", records, err)
++	}
++	old := time.Now().Add(-d.cfg.GCOrphanTTL - time.Hour)
++	if err := os.Chtimes(records[0], old, old); err != nil {
++		t.Fatal(err)
++	}
++
++	d.runGC(context.Background())
++
++	params.IssueIdentifier = "TASK-2"
++	resolved, err := execenv.ResolveRootDir(params)
++	if err != nil || resolved != frozen {
++		t.Fatalf("root after GC = %q, %v, want %q", resolved, err, frozen)
++	}
++}

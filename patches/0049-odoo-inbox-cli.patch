@@ -2,7 +2,7 @@ Index: multica/server/cmd/multica/cmd_inbox.go
 ===================================================================
 --- multica.orig/server/cmd/multica/cmd_inbox.go
 +++ multica/server/cmd/multica/cmd_inbox.go
-@@ -292,22 +292,24 @@ func runInboxList(cmd *cobra.Command, _
+@@ -295,22 +295,24 @@ func runInboxList(cmd *cobra.Command, _
  		items = append(items, row.inboxListItem)
  	}
  
@@ -42,7 +42,7 @@ Index: multica/server/cmd/multica/cmd_inbox.go
  		}
  	}
  
-@@ -388,11 +390,14 @@ func listSnoozedInbox(ctx, parent contex
+@@ -394,11 +396,14 @@ func listSnoozedInbox(ctx, parent contex
  		items = append(items, row.inboxSnoozedItem)
  		ids = append(ids, row.IssueID)
  	}
@@ -61,7 +61,7 @@ Index: multica/server/cmd/multica/cmd_inbox.go
  	if output == "json" {
  		return cli.PrintJSON(os.Stdout, items)
  	}
-@@ -538,12 +543,18 @@ type inboxWriteFailure struct {
+@@ -544,12 +549,18 @@ type inboxWriteFailure struct {
  // inboxItemCall changes one notification and reports what changed.
  type inboxItemCall func(ctx context.Context, client *cli.APIClient, id string) (inboxWriteItem, error)
  
@@ -82,7 +82,7 @@ Index: multica/server/cmd/multica/cmd_inbox.go
  			return nil, fmt.Errorf("notification id %q is not a full UUID; copy it from `multica inbox list --output json`", arg)
  		}
  		if !seen[id] {
-@@ -562,7 +573,7 @@ func runInboxItemWrites(cmd *cobra.Comma
+@@ -568,7 +579,7 @@ func runInboxItemWrites(cmd *cobra.Comma
  	if err != nil {
  		return err
  	}
@@ -91,7 +91,7 @@ Index: multica/server/cmd/multica/cmd_inbox.go
  	if err != nil {
  		return err
  	}
-@@ -614,6 +625,14 @@ func capitalize(s string) string {
+@@ -620,6 +631,14 @@ func capitalize(s string) string {
  	return strings.ToUpper(s[:1]) + s[1:]
  }
  
@@ -106,7 +106,7 @@ Index: multica/server/cmd/multica/cmd_inbox.go
  // postInboxItem posts to one notification's action endpoint and returns the
  // issue and change count the response names.
  func postInboxItem(action string, body any) inboxItemCall {
-@@ -622,7 +641,7 @@ func postInboxItem(action string, body a
+@@ -628,7 +647,7 @@ func postInboxItem(action string, body a
  			IssueID *string `json:"issue_id"`
  			Count   *int64  `json:"count"`
  		}
@@ -115,7 +115,7 @@ Index: multica/server/cmd/multica/cmd_inbox.go
  			return inboxWriteItem{}, err
  		}
  		// Older servers leave count out of read, unread, archive and unarchive;
-@@ -664,7 +683,7 @@ func runInboxBatch(cmd *cobra.Command, a
+@@ -670,7 +689,7 @@ func runInboxBatch(cmd *cobra.Command, a
  	var resp struct {
  		Count int64 `json:"count"`
  	}
@@ -124,7 +124,7 @@ Index: multica/server/cmd/multica/cmd_inbox.go
  		return fmt.Errorf("%s: %w", strings.ReplaceAll(action, "_", " "), err)
  	}
  	return printInboxCount(output, inboxWriteResult{Action: action, Count: resp.Count}, past)
-@@ -753,7 +772,7 @@ func runInboxRead(cmd *cobra.Command, ar
+@@ -759,7 +778,7 @@ func runInboxRead(cmd *cobra.Command, ar
  		var resp struct {
  			Count int64 `json:"count"`
  		}

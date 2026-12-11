@@ -1,0 +1,70 @@
+--- multica.orig/server/cmd/multica/cmd_doc.go
++++ multica/server/cmd/multica/cmd_doc.go
+@@ -267,8 +267,15 @@ type docTree struct {
+ 	Docs    []map[string]any `json:"docs"`
+ }
+ 
+-func requireDocScope(client *cli.APIClient, scope string) error {
+-	if client.OdooBackend && scope == "private" {
++func odooSupportsPrivateDocs(ctx context.Context, client *cli.APIClient) bool {
++	var config struct {
++		Supported bool `json:"odoo_doc_visibility_supported"`
++	}
++	return client.GetJSON(ctx, "/api/config", &config) == nil && config.Supported
++}
++
++func requireDocScope(ctx context.Context, client *cli.APIClient, scope string) error {
++	if client.OdooBackend && scope == "private" && !odooSupportsPrivateDocs(ctx, client) {
+ 		return fmt.Errorf("private Docs are unavailable on this Odoo backend")
+ 	}
+ 	return nil
+@@ -276,7 +283,7 @@ func requireDocScope(client *cli.APIClie
+ 
+ func fetchDocTree(ctx context.Context, client *cli.APIClient, scope string) (docTree, error) {
+ 	var tree docTree
+-	if err := requireDocScope(client, scope); err != nil {
++	if err := requireDocScope(ctx, client, scope); err != nil {
+ 		return tree, err
+ 	}
+ 	path := "/api/docs"
+@@ -462,7 +469,7 @@ func runDocSearch(cmd *cobra.Command, ar
+ 	params := url.Values{}
+ 	params.Set("q", args[0])
+ 	if scope, _ := cmd.Flags().GetString("scope"); scope != "" {
+-		if err := requireDocScope(client, scope); err != nil {
++		if err := requireDocScope(ctx, client, scope); err != nil {
+ 			return err
+ 		}
+ 		params.Set("scope", scope)
+@@ -508,7 +515,14 @@ func runDocSearch(cmd *cobra.Command, ar
+ func docWriteVisibility(cmd *cobra.Command, client *cli.APIClient) (string, error) {
+ 	visibility, _ := cmd.Flags().GetString("visibility")
+ 	if client.OdooBackend && visibility != "" && visibility != "workspace" {
+-		return "", fmt.Errorf("Odoo Docs only support workspace visibility")
++		if visibility != "private" {
++			return "", fmt.Errorf("visibility must be workspace or private")
++		}
++		ctx, cancel := cli.APIContext(cmd.Context())
++		defer cancel()
++		if !odooSupportsPrivateDocs(ctx, client) {
++			return "", fmt.Errorf("Odoo Docs only support workspace visibility")
++		}
+ 	}
+ 	return visibility, nil
+ }
+--- multica.orig/server/cmd/multica/cmd_doc_test.go
++++ multica/server/cmd/multica/cmd_doc_test.go
+@@ -846,8 +846,12 @@ func TestDocScopeAndVisibilityFlags(t *t
+ 	}
+ }
+ 
+-func TestOdooPrivateDocCommandsRejectBeforeSendingRequest(t *testing.T) {
++func TestOdooPrivateDocCommandsRejectUnsupportedBackend(t *testing.T) {
+ 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Method == http.MethodGet && r.URL.Path == "/multica/agent/config" {
++			_, _ = w.Write([]byte("{}"))
++			return
++		}
+ 		t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+ 		w.WriteHeader(http.StatusInternalServerError)
+ 	}))

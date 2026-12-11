@@ -2,7 +2,7 @@ Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -8598,6 +8598,23 @@ func (d *Daemon) runTask(ctx context.Con
+@@ -8989,6 +8989,23 @@ func (d *Daemon) runTask(ctx context.Con
  	// Prepare isolated execution environment.
  	// Repos are passed as metadata only — the agent checks them out on demand
  	// via `multica repo checkout <url>`.
@@ -26,7 +26,7 @@ Index: multica/server/internal/daemon/daemon.go
  	taskCtx := execenv.TaskContextForEnv{
  		IssueID:             task.IssueID,
  		TriggerCommentID:    task.TriggerCommentID,
-@@ -8647,6 +8664,10 @@ func (d *Daemon) runTask(ctx context.Con
+@@ -9038,6 +9055,10 @@ func (d *Daemon) runTask(ctx context.Con
  		HasProjectWorkflow:               taskHasProjectWorkflow(task),
  		ProjectWorkflowStatusMap:         taskHasProjectWorkflow(task) && task.ProjectWorkflow.StatusMap,
  		ConnectedApps:                    task.ConnectedApps,
@@ -37,7 +37,7 @@ Index: multica/server/internal/daemon/daemon.go
  	}
  
  	// A local_directory task gets a fresh CODEX_HOME but mounts the same
-@@ -9404,15 +9425,35 @@ func (d *Daemon) runTask(ctx context.Con
+@@ -9880,15 +9901,35 @@ func (d *Daemon) runTask(ctx context.Con
  	// MULTICA_TOKEN is bound to (agent, task) by the server. Never fall back
  	// to the daemon's own credential here: doing so lets agent CLI writes land
  	// as the runtime owner's member actor and can retrigger the same agent.
@@ -81,7 +81,7 @@ Index: multica/server/internal/daemon/execenv/execenv.go
 ===================================================================
 --- multica.orig/server/internal/daemon/execenv/execenv.go
 +++ multica/server/internal/daemon/execenv/execenv.go
-@@ -249,6 +249,11 @@ type TaskContextForEnv struct {
+@@ -251,6 +251,11 @@ type TaskContextForEnv struct {
  	// context and the agent stays anonymous-user mode.
  	RequestingUserName               string
  	RequestingUserProfileDescription string

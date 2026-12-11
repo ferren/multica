@@ -1,0 +1,20 @@
+--- multica.orig/server/internal/daemon/client.go
++++ multica/server/internal/daemon/client.go
+@@ -681,7 +681,7 @@ type TaskSupplement struct {
+ 
+ func (c *Client) ClaimTaskSupplement(ctx context.Context, taskID string) (*TaskSupplement, error) {
+ 	var supplement TaskSupplement
+-	if err := c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/supplements/claim", taskID), map[string]any{
++	if err := c.postJSON(ctx, fmt.Sprintf("%s/daemon/tasks/%s/supplements/claim", c.pathPrefix, taskID), map[string]any{
+ 		"capabilities": []string{protocol.DaemonCapabilityTaskSupplementAuthorV1},
+ 	}, &supplement); err != nil {
+ 		return nil, err
+@@ -694,7 +694,7 @@ func (c *Client) ClaimTaskSupplement(ctx
+ 
+ func (c *Client) AckTaskSupplement(ctx context.Context, taskID, commentID string, delivered bool, errText string) error {
+ 	return c.postJSONWithRetry(ctx,
+-		fmt.Sprintf("/api/daemon/tasks/%s/supplements/%s/ack", taskID, commentID),
++		fmt.Sprintf("%s/daemon/tasks/%s/supplements/%s/ack", c.pathPrefix, taskID, commentID),
+ 		map[string]any{"delivered": delivered, "error": errText}, nil,
+ 		[]time.Duration{0, 100 * time.Millisecond, 300 * time.Millisecond})
+ }

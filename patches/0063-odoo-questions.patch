@@ -1,0 +1,126 @@
+--- a/server/cmd/multica/cmd_inbox_odoo_test.go
++++ b/server/cmd/multica/cmd_inbox_odoo_test.go
+@@ -71,3 +71,48 @@ func TestOdooInboxUsesIntegerIDsAndServe
+ 		t.Fatalf("read result = %s, calls = %d, err = %v", out, calls.Load(), err)
+ 	}
+ }
++
++func TestOdooInboxDiscardGuard(t *testing.T) {
++	for _, supported := range []bool{false, true} {
++		var writes atomic.Int32
++		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			switch r.Method + " " + r.URL.Path {
++			case "GET /multica/agent/capabilities":
++				if !supported {
++					http.NotFound(w, r)
++					return
++				}
++				reply(`{"capabilities":["inbox-discard-v1"]}`)(w, r)
++			case "GET /multica/agent/issues/23":
++				reply(`{"id":23,"identifier":"TASK-23"}`)(w, r)
++			case "POST /multica/agent/inbox/issues/23/unsnooze", "POST /multica/agent/inbox/18/unsnooze":
++				writes.Add(1)
++				body, _ := io.ReadAll(r.Body)
++				if string(body) != `{"discard":true}` {
++					t.Errorf("unexpected body %s", body)
++				}
++				reply(`{"issue_id":"23","count":0,"discarded":1}`)(w, r)
++			default:
++				t.Error(r.URL.Path)
++			}
++		}))
++		defer server.Close()
++		setCLITestServerEnv(t, server.URL)
++		t.Setenv("MULTICA_BACKEND_MODE", "odoo")
++		for _, issue := range []bool{false, true} {
++			flags := map[string]string{"discard": "true", "output": "json"}
++			args := []string{"18"}
++			if issue {
++				flags["issue"] = "23"
++				args = nil
++			}
++			_, err := runInboxCommand(t, registerInboxUnsnoozeFlags, runInboxUnsnooze, args, flags)
++			if (err == nil) != supported {
++				t.Fatalf("supported=%v, err=%v", supported, err)
++			}
++		}
++		if supported && writes.Load() != 2 || !supported && writes.Load() != 0 {
++			t.Errorf("writes=%d", writes.Load())
++		}
++	}
++}
+--- a/server/cmd/multica/cmd_issue_question.go
++++ b/server/cmd/multica/cmd_issue_question.go
+@@ -111,12 +111,12 @@ func runIssueQuestionAsk(cmd *cobra.Comm
+ 	if err != nil {
+ 		return err
+ 	}
+-	if client.OdooBackend {
+-		return errors.New("the Odoo backend uses multica issue ask-human for decisions")
+-	}
+ 	ctx, cancel := context.WithTimeout(context.Background(), cli.APITimeout())
+ 	defer cancel()
+ 
++	if err := requireOdooCapability(ctx, client, "issue-question-v1"); err != nil {
++		return err
++	}
+ 	issueRef, err := resolveIssueRef(ctx, client, args[0])
+ 	if err != nil {
+ 		return fmt.Errorf("resolve issue: %w", err)
+--- a/server/cmd/multica/cmd_issue_question_test.go
++++ b/server/cmd/multica/cmd_issue_question_test.go
+@@ -172,3 +172,44 @@ func TestRunIssueQuestionAskDetectsServe
+ 		t.Fatalf("expected an unsupported-server error, got %v", err)
+ 	}
+ }
++
++func TestOdooQuestionCapability(t *testing.T) {
++	t.Chdir(t.TempDir())
++	if err := os.WriteFile("questions.json", []byte(questionFileJSON), 0600); err != nil {
++		t.Fatal(err)
++	}
++	for _, supported := range []bool{false, true} {
++		var writes int
++		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			w.Header().Set("Content-Type", "application/json")
++			switch r.URL.Path {
++			case "/multica/agent/capabilities":
++				if !supported {
++					http.NotFound(w, r)
++					return
++				}
++				w.Write([]byte(`{"capabilities":["issue-question-v1"]}`))
++			case "/multica/agent/issues/8":
++				w.Write([]byte(`{"id":8,"identifier":"TASK-8"}`))
++			case "/multica/agent/issues/8/comments":
++				writes++
++				if r.Header.Get("Idempotency-Key") == "" {
++					t.Error("missing idempotency key")
++				}
++				w.Write([]byte(`{"id":42,"question":{}}`))
++			default:
++				t.Error(r.URL.Path)
++			}
++		}))
++		defer srv.Close()
++		setCLITestServerEnv(t, srv.URL)
++		t.Setenv("MULTICA_BACKEND_MODE", "odoo")
++		t.Setenv("MULTICA_TASK_ID", "123")
++		cmd := newIssueQuestionAskTestCmd()
++		cmd.Flags().Set("file", "questions.json")
++		err := runIssueQuestionAsk(cmd, []string{"8"})
++		if supported && (err != nil || writes != 1) || !supported && (err == nil || writes != 0) {
++			t.Fatalf("supported=%v writes=%d err=%v", supported, writes, err)
++		}
++	}
++}
+--- a/server/internal/daemon/client.go
++++ b/server/internal/daemon/client.go
+@@ -263,6 +263,7 @@ func daemonCommonCapabilities() []string
+ 		protocol.DaemonCapabilityGithubStarV1,
+ 		protocol.DaemonCapabilityFirstTurnIssueV1,
+ 		"odoo-human-reply-v1",
++		"odoo-question-v1",
+ 		"odoo-chat-wakeup-v1",
+ 	}
+ }

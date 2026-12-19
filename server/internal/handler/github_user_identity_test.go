@@ -3,9 +3,15 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -201,6 +207,12 @@ func TestGitHubBotIdentity_UsesBotUserIDNotAppID(t *testing.T) {
 
 func TestCreateRepositoriesInstallationToken_MultiRepo(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			// Installation permissions are unreadable here; the mint still
+			// proceeds and asks for every optional permission.
+			http.NotFound(w, r)
+			return
+		}
 		var req struct {
 			Repositories []string `json:"repositories"`
 		}
@@ -224,8 +236,249 @@ func TestCreateRepositoriesInstallationToken_MultiRepo(t *testing.T) {
 	githubAPIBase = srv.URL
 	t.Cleanup(func() { githubAPIBase = prevBase })
 
-	tok, err := createRepositoriesInstallationToken(context.Background(), "jwt", 101, "multica-ai", []string{"multica", "multica-cloud"})
+	tok, err := createRepositoriesInstallationToken(context.Background(), "jwt", 101, "multica-ai", []string{"multica", "multica-cloud"}, managedAgentTokenOptionalPermissions)
 	if err != nil || tok != "ghs_multi_repo_token" {
 		t.Fatalf("createRepositoriesInstallationToken = (%q, %v)", tok, err)
+	}
+}
+
+// The multi-repository path passes on the optional permissions the
+// installation grants, falls back to core plus issues write when the
+// installation cannot be read, and retries with the core set when GitHub
+// still refuses the request as ungranted.
+func TestCreateRepositoriesInstallationToken_RequestsGrantedPermissions(t *testing.T) {
+	core := map[string]string{"contents": "write", "pull_requests": "write", "metadata": "read"}
+	with := func(extra map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range core {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name         string
+		installGet   int // status for GET /app/installations/101
+		granted      map[string]string
+		refuseIssues bool
+		want         []map[string]string
+	}{
+		{
+			name:       "checks and actions granted, issues not",
+			installGet: http.StatusOK,
+			granted:    with(map[string]string{"actions": "read", "checks": "read", "statuses": "read"}),
+			want:       []map[string]string{with(map[string]string{"actions": "read", "checks": "read", "statuses": "read"})},
+		},
+		{
+			name:       "actions write passed on",
+			installGet: http.StatusOK,
+			granted:    with(map[string]string{"issues": "write", "actions": "write", "checks": "read", "statuses": "read", "workflows": "write"}),
+			want:       []map[string]string{with(map[string]string{"issues": "write", "actions": "write", "checks": "read", "statuses": "read"})},
+		},
+		{
+			name:       "everything but actions",
+			installGet: http.StatusOK,
+			granted:    with(map[string]string{"issues": "write", "checks": "read", "statuses": "read"}),
+			want:       []map[string]string{with(map[string]string{"issues": "write", "checks": "read", "statuses": "read"})},
+		},
+		{
+			name:       "installation unreadable, issues granted",
+			installGet: http.StatusInternalServerError,
+			want:       []map[string]string{with(map[string]string{"issues": "write"})},
+		},
+		{
+			name:         "installation unreadable, issues refused",
+			installGet:   http.StatusInternalServerError,
+			refuseIssues: true,
+			want:         []map[string]string{with(map[string]string{"issues": "write"}), core},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requested []map[string]string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet && r.URL.Path == "/app/installations/101" {
+					w.WriteHeader(tc.installGet)
+					_ = json.NewEncoder(w).Encode(map[string]any{"permissions": tc.granted})
+					return
+				}
+				var req struct {
+					Permissions map[string]string `json:"permissions"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				requested = append(requested, req.Permissions)
+				if tc.refuseIssues && req.Permissions["issues"] != "" {
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					_ = json.NewEncoder(w).Encode(map[string]any{"message": "The permissions requested are not granted to this installation."})
+					return
+				}
+				w.WriteHeader(http.StatusCreated)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"token": "ghs_multi",
+					"repositories": []map[string]any{
+						{"name": "multica", "owner": map[string]any{"login": "multica-ai"}},
+						{"name": "multica-cloud", "owner": map[string]any{"login": "multica-ai"}},
+					},
+				})
+			}))
+			defer srv.Close()
+
+			prevBase := githubAPIBase
+			githubAPIBase = srv.URL
+			t.Cleanup(func() { githubAPIBase = prevBase })
+
+			tok, err := createRepositoriesInstallationToken(context.Background(), "jwt", 101, "multica-ai", []string{"multica", "multica-cloud"}, managedAgentTokenOptionalPermissions)
+			if err != nil || tok != "ghs_multi" {
+				t.Fatalf("createRepositoriesInstallationToken = (%q, %v)", tok, err)
+			}
+			if !reflect.DeepEqual(requested, tc.want) {
+				t.Fatalf("token requests: got %v want %v", requested, tc.want)
+			}
+		})
+	}
+}
+
+func TestGitHubSetupCallback_UserIdentityLink(t *testing.T) {
+	if testHandler == nil {
+		t.Fatal("handler fixture requires an isolated database")
+	}
+	t.Setenv("GITHUB_WEBHOOK_SECRET", "user-identity-test-secret")
+	t.Setenv("FRONTEND_ORIGIN", "https://app.multica.test")
+
+	cases := []struct {
+		name    string
+		desktop bool
+	}{
+		{name: "web", desktop: false},
+		{name: "desktop", desktop: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			userID := dbfx.User(t, "OAuth Link User", fmt.Sprintf("oauth-link-%s-%d@example.com", tc.name, time.Now().UnixNano()))
+
+			var exchanged, fetchedUser, revoked atomic.Int32
+			stubGitHubOwnership(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/login/oauth/access_token":
+					exchanged.Add(1)
+					if r.Method != http.MethodPost || r.FormValue("code") != "valid-user-code" || r.FormValue("client_id") != "test-client" || r.FormValue("client_secret") != "test-client-secret" {
+						t.Errorf("unexpected token exchange request: %s %s", r.Method, r.URL.Path)
+						http.Error(w, "bad exchange", http.StatusBadRequest)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "ghu_personal_token"})
+				case "/user":
+					fetchedUser.Add(1)
+					if r.Header.Get("Authorization") != "Bearer ghu_personal_token" {
+						t.Errorf("GET /user Authorization = %q, want Bearer ghu_personal_token", r.Header.Get("Authorization"))
+						http.Error(w, "unauthorized", http.StatusUnauthorized)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(map[string]any{"id": 987654, "login": "jiayuan-dev"})
+				case "/applications/test-client/token":
+					revoked.Add(1)
+					id, secret, _ := r.BasicAuth()
+					var body struct {
+						AccessToken string `json:"access_token"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Errorf("decode revoke body: %v", err)
+					}
+					if r.Method != http.MethodDelete || id != "test-client" || secret != "test-client-secret" || body.AccessToken != "ghu_personal_token" {
+						t.Errorf("unexpected revoke request: %s id=%q token=%q", r.Method, id, body.AccessToken)
+					}
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Errorf("unexpected GitHub request path: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			})
+
+			state, err := signGitHubUserIdentityState(userID, tc.desktop)
+			if err != nil {
+				t.Fatalf("signGitHubUserIdentityState: %v", err)
+			}
+			req := httptest.NewRequest(
+				http.MethodGet,
+				fmt.Sprintf("/api/github/setup?code=valid-user-code&state=%s", url.QueryEscape(state)),
+				nil,
+			)
+			rec := httptest.NewRecorder()
+			testHandler.GitHubSetupCallback(rec, req)
+
+			if tc.desktop {
+				if rec.Code != http.StatusOK {
+					t.Fatalf("desktop callback status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+				}
+				if !strings.Contains(rec.Body.String(), "GitHub linked") {
+					t.Fatalf("desktop callback body = %q, want GitHub linked", rec.Body.String())
+				}
+			} else {
+				wantLoc := "https://app.multica.test/settings?tab=profile&section=git-identity&github_linked=1"
+				if rec.Code != http.StatusFound || rec.Header().Get("Location") != wantLoc {
+					t.Fatalf("web callback = %d %q, want 302 %q", rec.Code, rec.Header().Get("Location"), wantLoc)
+				}
+			}
+
+			if exchanged.Load() != 1 || fetchedUser.Load() != 1 || revoked.Load() != 1 {
+				t.Fatalf("github calls: exchanged=%d fetchedUser=%d revoked=%d, want 1/1/1", exchanged.Load(), fetchedUser.Load(), revoked.Load())
+			}
+
+			user, err := testHandler.Queries.GetUser(context.Background(), parseUUID(userID))
+			if err != nil {
+				t.Fatalf("GetUser: %v", err)
+			}
+			if !user.GithubUserID.Valid || user.GithubUserID.Int64 != 987654 || !user.GithubLogin.Valid || user.GithubLogin.String != "jiayuan-dev" {
+				t.Fatalf("persisted user github identity = (%v, %v), want (987654, jiayuan-dev)", user.GithubUserID, user.GithubLogin)
+			}
+		})
+	}
+}
+
+func TestGitHubSetupCallback_UserIdentityLinkFailures(t *testing.T) {
+	if testHandler == nil {
+		t.Fatal("handler fixture requires an isolated database")
+	}
+	t.Setenv("GITHUB_WEBHOOK_SECRET", "user-identity-test-secret")
+	t.Setenv("FRONTEND_ORIGIN", "https://app.multica.test")
+
+	userID := dbfx.User(t, "OAuth Fail User", fmt.Sprintf("oauth-fail-%d@example.com", time.Now().UnixNano()))
+	stubGitHubOwnership(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login/oauth/access_token":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "bad_verification_code"})
+		default:
+			t.Errorf("unexpected GitHub request path: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+
+	state, err := signGitHubUserIdentityState(userID, true)
+	if err != nil {
+		t.Fatalf("signGitHubUserIdentityState: %v", err)
+	}
+	req := httptest.NewRequest(
+		http.MethodGet,
+		fmt.Sprintf("/api/github/setup?code=expired-code&state=%s", url.QueryEscape(state)),
+		nil,
+	)
+	rec := httptest.NewRecorder()
+	testHandler.GitHubSetupCallback(rec, req)
+
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "GitHub link failed") {
+		t.Fatalf("desktop failure callback = %d %q, want 400 GitHub link failed", rec.Code, rec.Body.String())
+	}
+	user, err := testHandler.Queries.GetUser(context.Background(), parseUUID(userID))
+	if err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if user.GithubUserID.Valid || user.GithubLogin.Valid {
+		t.Fatalf("failed OAuth must not persist github identity: (%v, %v)", user.GithubUserID, user.GithubLogin)
 	}
 }

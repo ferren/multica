@@ -406,6 +406,9 @@ deleted_comment_reactions AS (
 deleted_comment_idempotency_receipts AS (
     DELETE FROM comment_idempotency_receipt WHERE comment_idempotency_receipt.workspace_id = $1
 ),
+deleted_comment_delivery_obligations AS (
+    DELETE FROM comment_delivery_obligation WHERE workspace_id = $1
+),
 deleted_issue_reactions AS (
     DELETE FROM issue_reaction WHERE workspace_id = $1
 ),
@@ -561,6 +564,10 @@ deleted_workspace_composio_connections AS (
 ),
 deleted_remote_app_connections AS (
     DELETE FROM remote_app_connection
+    WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
+),
+deleted_lark_app_connections AS (
+    DELETE FROM lark_app_connection
     WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
 ),
 deleted_personal_composio_connections AS (
@@ -833,6 +840,12 @@ deleted_project_subscribers AS (
 ),
 deleted_project_folders AS (
     DELETE FROM project_folder WHERE project_folder.workspace_id = $1
+),
+deleted_secret_findings AS (
+    DELETE FROM secret_finding WHERE secret_finding.workspace_id = $1
+),
+deleted_secret_scan_settings AS (
+    DELETE FROM secret_scan_setting WHERE secret_scan_setting.workspace_id = $1
 )
 DELETE FROM project WHERE project.workspace_id = $1;
 
@@ -867,3 +880,28 @@ deleted_share_links AS (
 )
 DELETE FROM workspace_invitation
 WHERE workspace_invitation.workspace_id = $1;
+
+-- name: DeleteWorkspacePersonalAccessTokens :many
+-- Delete PATs pinned to the deleted workspace (leaving global PATs with
+-- workspace_id IS NULL untouched) and return their hashes for cache eviction.
+DELETE FROM personal_access_token
+WHERE workspace_id = $1
+RETURNING token_hash;
+
+-- name: DeleteWorkspaceMCPOAuthData :exec
+-- Delete workspace-bound MCP OAuth auth codes, tokens, and grants.
+WITH
+    deleted_codes AS (
+        DELETE FROM mcp_oauth_auth_code
+        WHERE mcp_oauth_auth_code.workspace_id = $1
+    ),
+    deleted_tokens AS (
+        DELETE FROM mcp_oauth_token
+        WHERE mcp_oauth_token.workspace_id = $1
+    )
+DELETE FROM mcp_oauth_grant
+WHERE mcp_oauth_grant.workspace_id = $1;
+
+-- name: DeleteWorkspaceMCPCallLogs :exec
+DELETE FROM mcp_call_log
+WHERE workspace_id = $1;

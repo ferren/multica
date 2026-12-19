@@ -1,0 +1,123 @@
+--- a/server/cmd/multica/cmd_project.go
++++ b/server/cmd/multica/cmd_project.go
+@@ -562,9 +562,6 @@ func runProjectCreate(cmd *cobra.Command
+ 	if cmd.Flags().Changed("workflow") {
+ 		ref, _ := cmd.Flags().GetString("workflow")
+ 		if !strings.EqualFold(strings.TrimSpace(ref), "default") {
+-			if client.OdooBackend {
+-				return fmt.Errorf("the Odoo backend does not support selecting a project workflow on creation")
+-			}
+ 			workflow, err := resolveWorkflow(ctx, client, ref)
+ 			if err != nil {
+ 				return fmt.Errorf("resolve workflow: %w", err)
+--- a/server/cmd/multica/cmd_project_odoo_test.go
++++ b/server/cmd/multica/cmd_project_odoo_test.go
+@@ -152,3 +152,34 @@ func TestRunProjectResourceUpdateWorktre
+ 		t.Fatalf("execution_mode = %v, want worktree", gotMode)
+ 	}
+ }
++
++func TestOdooCreateWorkflow(t *testing.T) {
++	var written bool
++	mcpTestServer(t, func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "application/json")
++		switch r.URL.Path {
++		case "/multica/agent/issue-workflows":
++			w.Write([]byte(`{"workflows":[{"id":"7","name":"Demo"}]}`))
++		case "/multica/agent/projects":
++			var body map[string]any
++			if json.NewDecoder(r.Body).Decode(&body) != nil || body["workflow_id"] != "7" {
++				t.Error(body)
++			}
++			written = true
++			w.Write([]byte(`{"id":8}`))
++		default:
++			t.Error(r.URL.Path)
++		}
++	})
++	t.Setenv("MULTICA_BACKEND_MODE", "odoo")
++	cmd := projectOdooTestCmd()
++	cmd.Flags().String("workflow", "", "")
++	cmd.Flags().String("title", "test", "")
++	for _, ref := range []string{"7", "Demo"} {
++		written = false
++		cmd.Flags().Set("workflow", ref)
++		if _, err := captureStdout(t, func() error { return runProjectCreate(cmd, nil) }); err != nil || !written {
++			t.Fatalf("create: %v", err)
++		}
++	}
++}
+--- a/server/cmd/multica/cmd_workflow.go
++++ b/server/cmd/multica/cmd_workflow.go
+@@ -214,6 +214,13 @@ func resolveWorkflow(ctx context.Context
+ 			}
+ 		}
+ 	}
++	if client.OdooBackend {
++		for _, wf := range workflows {
++			if strVal(wf, "id") == ref {
++				return wf, nil
++			}
++		}
++	}
+ 	var byName []map[string]any
+ 	for _, wf := range workflows {
+ 		if strings.EqualFold(strVal(wf, "name"), ref) {
+--- a/server/internal/daemon/client.go
++++ b/server/internal/daemon/client.go
+@@ -1039,7 +1039,7 @@ func (c *Client) ReportTaskContextReceip
+ // CLI reported while running the task; the server keeps the newest one as the
+ // state of the task's runtime.
+ func (c *Client) ReportTaskRateLimits(ctx context.Context, taskID string, snapshot agent.RateLimitSnapshot) error {
+-	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/rate-limits", taskID), map[string]any{
++	return c.postJSON(ctx, fmt.Sprintf("%s/daemon/tasks/%s/rate-limits", c.pathPrefix, taskID), map[string]any{
+ 		"rate_limits": snapshot,
+ 	}, nil)
+ }
+@@ -1047,7 +1047,7 @@ func (c *Client) ReportTaskRateLimits(ct
+ // ReportRuntimeRateLimits posts a subscription rate-limit snapshot probed
+ // directly by the daemon for runtimeID (including while idle).
+ func (c *Client) ReportRuntimeRateLimits(ctx context.Context, runtimeID string, snapshot agent.RateLimitSnapshot) error {
+-	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/runtimes/%s/rate-limits", runtimeID), map[string]any{
++	return c.postJSON(ctx, fmt.Sprintf("%s/daemon/runtimes/%s/rate-limits", c.pathPrefix, runtimeID), map[string]any{
+ 		"rate_limits": snapshot,
+ 	}, nil)
+ }
+--- a/server/internal/daemon/daemon.go
++++ b/server/internal/daemon/daemon.go
+@@ -2449,11 +2449,10 @@ func (d *Daemon) run(ctx context.Context
+ 	// (regenerable Codex caches such as codex-home/.sandbox-bin, orphaned
+ 	// task dirs, repo caches), and the Odoo backend implements the gc-check
+ 	// endpoints the reclaim decisions need. GCEnabled still gates it, so
+-	// operators keep the MULTICA_GC_ENABLED opt-out. Odoo manages daemon updates itself
+-	// and does not accept the native runtime quota probe reports.
++	// operators keep the MULTICA_GC_ENABLED opt-out. Odoo manages daemon updates itself.
+ 	go d.gcLoop(ctx)
++	go d.rateLimitProbeLoop(ctx)
+ 	if d.cfg.BackendMode != "odoo" {
+-		go d.rateLimitProbeLoop(ctx)
+ 		go d.autoUpdateLoop(ctx)
+ 	}
+ 	if d.cfg.BackendMode == "odoo" {
+--- a/server/internal/daemon/rate_limits_test.go
++++ b/server/internal/daemon/rate_limits_test.go
+@@ -652,3 +652,19 @@ exit 1
+ 		}
+ 	})
+ }
++
++func TestOdooQuotaProbe(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path != "/multica/daemon/runtimes/7/rate-limits" {
++			t.Errorf("unexpected path %s", r.URL.Path)
++		}
++		http.NotFound(w, r)
++	}))
++	defer srv.Close()
++	c := NewClient(srv.URL)
++	c.SetPathPrefix("/multica")
++	err := c.ReportRuntimeRateLimits(t.Context(), "7", rateLimitSnap(23, time.Now()))
++	if !isRateLimitEndpointUnsupported(err) {
++		t.Fatalf("expected unsupported on legacy server: %v", err)
++	}
++}

@@ -1,0 +1,168 @@
+--- a/server/cmd/multica/cmd_inbox.go
++++ b/server/cmd/multica/cmd_inbox.go
+@@ -854,9 +854,6 @@ func runInboxSnooze(cmd *cobra.Command,
+ 		}
+ 		ctx, cancel := cli.APIContext(cmd.Context())
+ 		defer cancel()
+-		if client.OdooBackend {
+-			return fmt.Errorf("the Odoo backend requires notification IDs instead of --issue for snoozing")
+-		}
+ 		ref, _ := cmd.Flags().GetString("issue")
+ 		issue, err := resolveIssueRef(ctx, client, ref)
+ 		if err != nil {
+@@ -865,7 +862,7 @@ func runInboxSnooze(cmd *cobra.Command,
+ 		var resp struct {
+ 			Count int64 `json:"count"`
+ 		}
+-		if err := client.PostJSON(ctx, "/api/inbox/issues/"+url.PathEscape(issue.ID)+"/snooze", map[string]string{"until": formatted}, &resp); err != nil {
++		if err := postInboxJSON(ctx, client, "/api/inbox/issues/"+url.PathEscape(issue.ID)+"/snooze", map[string]string{"until": formatted}, &resp); err != nil {
+ 			return fmt.Errorf("snooze issue %s: %w", issue.Display, err)
+ 		}
+ 		return printInboxCount(output, inboxWriteResult{Action: "snooze", Count: resp.Count, IssueID: issue.ID, SnoozedUntil: formatted}, "snoozed")
+@@ -896,8 +893,14 @@ func runInboxUnsnooze(cmd *cobra.Command
+ 	discard, _ := cmd.Flags().GetBool("discard")
+ 	var body any
+ 	if discard {
+-		if os.Getenv("MULTICA_BACKEND_MODE") == "odoo" {
+-			return fmt.Errorf("the Odoo backend does not support --discard")
++		client, err := newAPIClient(cmd)
++		if err != nil {
++			return err
++		}
++		ctx, cancel := cli.APIContext(cmd.Context())
++		defer cancel()
++		if err := requireOdooCapability(ctx, client, "inbox-discard-v1"); err != nil {
++			return err
+ 		}
+ 		body = map[string]bool{"discard": true}
+ 	}
+@@ -912,9 +915,6 @@ func runInboxUnsnooze(cmd *cobra.Command
+ 		}
+ 		ctx, cancel := cli.APIContext(cmd.Context())
+ 		defer cancel()
+-		if client.OdooBackend {
+-			return fmt.Errorf("the Odoo backend requires notification IDs instead of --issue for snoozing")
+-		}
+ 		ref, _ := cmd.Flags().GetString("issue")
+ 		issue, err := resolveIssueRef(ctx, client, ref)
+ 		if err != nil {
+@@ -924,7 +924,7 @@ func runInboxUnsnooze(cmd *cobra.Command
+ 			Count     int64 `json:"count"`
+ 			Discarded int64 `json:"discarded"`
+ 		}
+-		if err := client.PostJSON(ctx, "/api/inbox/issues/"+url.PathEscape(issue.ID)+"/unsnooze", body, &resp); err != nil {
++		if err := postInboxJSON(ctx, client, "/api/inbox/issues/"+url.PathEscape(issue.ID)+"/unsnooze", body, &resp); err != nil {
+ 			return fmt.Errorf("unsnooze issue %s: %w", issue.Display, err)
+ 		}
+ 		total := resp.Count + resp.Discarded
+--- a/server/cmd/multica/cmd_odoo_write_preconditions_test.go
++++ b/server/cmd/multica/cmd_odoo_write_preconditions_test.go
+@@ -205,6 +205,10 @@ func TestOdooSkillBaseRevisionCapability
+ 
+ func TestOdooSkillVisibilityDoesNotPublish(t *testing.T) {
+ 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Method == "GET" && r.URL.Path == "/multica/agent/capabilities" {
++			http.NotFound(w, r)
++			return
++		}
+ 		t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+ 	}))
+ 	defer server.Close()
+@@ -217,3 +221,31 @@ func TestOdooSkillVisibilityDoesNotPubli
+ 		t.Fatalf("expected an unsupported visibility error, got %v", err)
+ 	}
+ }
++
++func TestOdooSkillVisibilitySupported(t *testing.T) {
++	var writes atomic.Int32
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "application/json")
++		switch r.URL.Path {
++		case "/multica/agent/capabilities":
++			fmt.Fprint(w, `{"capabilities":["skill-visibility-v1"]}`)
++		case "/multica/agent/skills/1":
++			var body map[string]any
++			if json.NewDecoder(r.Body).Decode(&body) != nil || body["visibility"] != "members" {
++				t.Errorf("body: %v", body)
++			}
++			writes.Add(1)
++			fmt.Fprint(w, `{"id":1,"visibility":"members"}`)
++		default:
++			t.Error(r.URL.Path)
++		}
++	}))
++	defer server.Close()
++	setCLITestServerEnv(t, server.URL)
++	t.Setenv("MULTICA_BACKEND_MODE", "odoo")
++	cmd := newSkillUpdateTestCmd()
++	cmd.Flags().Set("visibility", "members")
++	if err := runSkillUpdate(cmd, []string{"1"}); err != nil || writes.Load() != 1 {
++		t.Fatalf("update: %v", err)
++	}
++}
+--- a/server/cmd/multica/cmd_skill.go
++++ b/server/cmd/multica/cmd_skill.go
+@@ -422,7 +422,7 @@ func runSkillCreate(cmd *cobra.Command,
+ 		}
+ 		body["config"] = config
+ 	}
+-	if err := addSkillVisibilityFlags(cmd, body, client.OdooBackend); err != nil {
++	if err := addSkillVisibilityFlags(cmd, body, client); err != nil {
+ 		return err
+ 	}
+ 
+@@ -473,7 +473,7 @@ func runSkillUpdate(cmd *cobra.Command,
+ 		}
+ 		body["config"] = config
+ 	}
+-	if err := addSkillVisibilityFlags(cmd, body, client.OdooBackend); err != nil {
++	if err := addSkillVisibilityFlags(cmd, body, client); err != nil {
+ 		return err
+ 	}
+ 
+@@ -508,9 +508,13 @@ func runSkillUpdate(cmd *cobra.Command,
+ 
+ // addSkillVisibilityFlags copies --visibility and --visible-to into a create
+ // or update body. The server validates the values.
+-func addSkillVisibilityFlags(cmd *cobra.Command, body map[string]any, odoo bool) error {
+-	if odoo && (cmd.Flags().Changed("visibility") || cmd.Flags().Changed("visible-to")) {
+-		return fmt.Errorf("the Odoo backend does not support skill visibility controls")
++func addSkillVisibilityFlags(cmd *cobra.Command, body map[string]any, client *cli.APIClient) error {
++	if client.OdooBackend && (cmd.Flags().Changed("visibility") || cmd.Flags().Changed("visible-to")) {
++		ctx, cancel := cli.APIContext(cmd.Context())
++		defer cancel()
++		if err := requireOdooCapability(ctx, client, "skill-visibility-v1"); err != nil {
++			return err
++		}
+ 	}
+ 	if cmd.Flags().Changed("visibility") {
+ 		v, _ := cmd.Flags().GetString("visibility")
+--- /dev/null
++++ b/server/cmd/multica/odoo_capabilities.go
+@@ -0,0 +1,26 @@
++package main
++
++import (
++	"context"
++	"fmt"
++	"slices"
++
++	"github.com/multica-ai/multica/server/internal/cli"
++)
++
++// Older Odoo versions silently ignore new fields on existing write routes.
++func requireOdooCapability(ctx context.Context, client *cli.APIClient, capability string) error {
++	if !client.OdooBackend {
++		return nil
++	}
++	var result struct {
++		Capabilities []string `json:"capabilities"`
++	}
++	if err := client.GetJSON(ctx, "/api/capabilities", &result); err != nil {
++		return fmt.Errorf("cannot verify Odoo %s support: %w", capability, err)
++	}
++	if !slices.Contains(result.Capabilities, capability) {
++		return fmt.Errorf("update inair_multica to enable %s", capability)
++	}
++	return nil
++}

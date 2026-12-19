@@ -2,7 +2,7 @@ Index: multica/server/internal/cli/client.go
 ===================================================================
 --- multica.orig/server/internal/cli/client.go
 +++ multica/server/internal/cli/client.go
-@@ -864,7 +864,7 @@ func (c *APIClient) ImportSkillFile(ctx
+@@ -882,7 +882,7 @@ func (c *APIClient) ImportSkillFile(ctx
  		return fmt.Errorf("close multipart writer: %w", err)
  	}
  

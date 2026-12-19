@@ -1,6 +1,6 @@
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -2482,6 +2482,12 @@ func (d *Daemon) connectDaemon(ctx conte
+@@ -2581,6 +2581,12 @@ func (d *Daemon) connectDaemon(ctx conte
  			"version": version,
  		})
  	}

@@ -1,0 +1,312 @@
+--- multica.orig/server/cmd/multica/cmd_id_resolver.go
++++ multica/server/cmd/multica/cmd_id_resolver.go
+@@ -230,6 +230,9 @@ func resolveIssueRef(ctx context.Context
+ // Keep resolveIssueRef wherever the ID leaves the URL path: request bodies,
+ // comparisons with other IDs, or output that prints the issue UUID.
+ func resolveIssuePathRef(ctx context.Context, client *cli.APIClient, input string) (resolvedID, error) {
++	if client.OdooBackend {
++		return resolveIssueRef(ctx, client, input)
++	}
+ 	trimmed := strings.TrimSpace(input)
+ 	if looksLikeIssueIdentifier(trimmed) {
+ 		// Canonical PREFIX-N: matches how the server prints the key, and
+--- multica.orig/server/internal/cli/client.go
++++ multica/server/internal/cli/client.go
+@@ -8,6 +8,7 @@ import (
+ 	"io"
+ 	"mime/multipart"
+ 	"net/http"
++	"os"
+ 	"path/filepath"
+ 	"runtime"
+ 	"strconv"
+--- multica.orig/server/internal/daemon/client.go
++++ multica/server/internal/daemon/client.go
+@@ -1088,10 +1088,14 @@ func (c *Client) ReportEnvironmentComman
+ }
+ 
+ func (c *Client) ReportTaskUsageSnapshot(ctx context.Context, taskID string, usage []TaskUsageEntry) error {
++	// Odoo adds usage across resumed runs. Only the final report is additive.
++	if c.pathPrefix == "/multica" {
++		return nil
++	}
+ 	if len(usage) == 0 {
+ 		return nil
+ 	}
+-	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/usage", taskID), map[string]any{
++	return c.postJSON(ctx, fmt.Sprintf("%s/daemon/tasks/%s/usage", c.pathPrefix, taskID), map[string]any{
+ 		"usage":    usage,
+ 		"snapshot": true,
+ 	}, nil)
+@@ -1625,7 +1629,7 @@ func (c *Client) GetWorkspaceGCChecks(ct
+ 	c.workspaceGCBatchMu.Lock()
+ 	defer c.workspaceGCBatchMu.Unlock()
+ 
+-	if c.legacyWorkspaceGCBatchEnabled {
++	if c.pathPrefix == "/multica" || c.legacyWorkspaceGCBatchEnabled {
+ 		return c.getLegacyWorkspaceGCChecks(ctx, req), nil
+ 	}
+ 
+--- multica.orig/server/internal/daemon/client_test.go
++++ multica/server/internal/daemon/client_test.go
+@@ -976,3 +976,70 @@ func TestClient_MintAgentToken_PostsToAg
+ 		t.Fatalf("task_id = %q, want task-99", gotTaskID)
+ 	}
+ }
++
++func TestOdooHeartbeatRoundAndRestart(t *testing.T) {
++	var calls atomic.Int32
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		var req heartbeatRequest
++		if r.URL.Path != "/multica/daemon/heartbeat" || json.NewDecoder(r.Body).Decode(&req) != nil || req.RuntimeID != "7" {
++			t.Errorf("unexpected heartbeat %s %+v", r.URL.Path, req)
++			http.Error(w, "bad heartbeat", 400)
++			return
++		}
++		w.Header().Set("Content-Type", "application/json")
++		if calls.Add(1) == 1 {
++			fmt.Fprint(w, "{}")
++			return
++		}
++		fmt.Fprint(w, `{"pending_restart":true,"pending_model_list":{"id":"models-7"}}`)
++	}))
++	defer srv.Close()
++	d := newHeartbeatTestDaemon(srv.URL, 15*time.Second, "7")
++	d.cfg.BackendMode = "odoo"
++	d.client.SetPathPrefix("/multica")
++	d.oursRuntimeIDs["7"] = true
++	d.runHeartbeatRound(t.Context(), &heartbeatRoundState{interval: 15 * time.Second})
++	if calls.Load() != 1 {
++		t.Fatalf("got %d heartbeats for one bound runtime", calls.Load())
++	}
++	ack, err := d.client.SendHeartbeat(t.Context(), "7", "")
++	if err != nil || !ack.OdooPendingRestart || ack.PendingRestart != nil || ack.PendingModelList == nil || ack.PendingModelList.ID != "models-7" {
++		t.Fatalf("Odoo heartbeat actions: %+v, %v", ack, err)
++	}
++}
++
++func TestOdooTaskReportsAndGC(t *testing.T) {
++	var usageCalls atomic.Int32
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "application/json")
++		switch r.URL.Path {
++		case "/multica/daemon/tasks/42/messages":
++			fmt.Fprint(w, `{"status":"ok"}`)
++		case "/multica/daemon/tasks/42/usage":
++			usageCalls.Add(1)
++			fmt.Fprint(w, `{"status":"ok"}`)
++		case "/multica/daemon/tasks/42/gc-check":
++			fmt.Fprint(w, `{"status":"completed"}`)
++		default:
++			t.Errorf("unexpected request to %s", r.URL.Path)
++			http.NotFound(w, r)
++		}
++	}))
++	defer srv.Close()
++	c := NewClient(srv.URL)
++	c.SetPathPrefix("/multica")
++	if interval, err := c.ReportTaskMessages(t.Context(), "42", []TaskMessageData{{}}, time.Second); err != nil || interval != 0 {
++		t.Fatalf("legacy transcript response: %v, %v", interval, err)
++	}
++	usage := []TaskUsageEntry{{}}
++	if err := c.ReportTaskUsageSnapshot(t.Context(), "42", usage); err != nil {
++		t.Fatal(err)
++	}
++	if err := c.ReportTaskUsage(t.Context(), "42", usage); err != nil || usageCalls.Load() != 1 {
++		t.Fatalf("usage reports: %d, %v", usageCalls.Load(), err)
++	}
++	results, err := c.GetWorkspaceGCChecks(t.Context(), "1", WorkspaceGCCheckRequest{TaskIDs: []string{"42"}})
++	if err != nil || !results.Tasks["42"].Found || results.Tasks["42"].Status != "completed" {
++		t.Fatalf("task GC result: %+v, %v", results, err)
++	}
++}
+--- multica.orig/server/internal/daemon/daemon.go
++++ multica/server/internal/daemon/daemon.go
+@@ -2444,16 +2444,16 @@ func (d *Daemon) run(ctx context.Context
+ 		go d.taskWakeupLoop(ctx, taskWakeups)
+ 	}
+ 	go d.heartbeatLoop(ctx)
+-	go d.rateLimitProbeLoop(ctx)
+ 	go d.trash.Start(ctx)
+ 	// GC runs in every backend mode: what it reclaims is daemon-owned disk
+ 	// (regenerable Codex caches such as codex-home/.sandbox-bin, orphaned
+ 	// task dirs, repo caches), and the Odoo backend implements the gc-check
+ 	// endpoints the reclaim decisions need. GCEnabled still gates it, so
+-	// operators keep the MULTICA_GC_ENABLED opt-out. Only auto-update stays
+-	// Odoo-gated: Odoo deployments manage the daemon binary themselves.
++	// operators keep the MULTICA_GC_ENABLED opt-out. Odoo manages daemon updates itself
++	// and does not accept the native runtime quota probe reports.
+ 	go d.gcLoop(ctx)
+ 	if d.cfg.BackendMode != "odoo" {
++		go d.rateLimitProbeLoop(ctx)
+ 		go d.autoUpdateLoop(ctx)
+ 	}
+ 	if d.cfg.BackendMode == "odoo" {
+@@ -2585,7 +2585,7 @@ func (d *Daemon) connectDaemon(ctx conte
+ 	// discovered. Workspace 0 asks for the authenticated app's own profiles.
+ 	profileCtx, cancelProfiles := context.WithTimeout(ctx, 5*time.Second)
+ 	var failedProfiles []map[string]string
+-	d.appendProfileRuntimes(profileCtx, "0", &runtimes, &failedProfiles)
++	d.appendProfileRuntimes(profileCtx, "0", &runtimes, &failedProfiles, &protocol.RestartRegistration{})
+ 	cancelProfiles()
+ 	if len(runtimes) == 0 {
+ 		return fmt.Errorf("no agent runtimes detected: install claude or another supported agent CLI")
+@@ -2696,7 +2696,12 @@ func (d *Daemon) allRuntimeIDs() []strin
+ 	defer d.mu.Unlock()
+ 	var ids []string
+ 	for _, ws := range d.workspaces {
+-		ids = append(ids, ws.runtimeIDs...)
++		for _, rid := range ws.runtimeIDs {
++			// Odoo also reports bound runtimes in the daemon-wide set below.
++			if !d.oursRuntimeIDs[rid] {
++				ids = append(ids, rid)
++			}
++		}
+ 	}
+ 	for rid := range d.oursRuntimeIDs {
+ 		ids = append(ids, rid)
+--- multica.orig/server/cmd/multica/cmd_auth_test.go
++++ multica/server/cmd/multica/cmd_auth_test.go
+@@ -24,6 +24,9 @@ func TestMain(m *testing.M) {
+ 	// every command, so a fixture token set by a test would be replaced by the
+ 	// live task token. Strip both, plus every key the file can deliver.
+ 	for _, key := range append([]string{
++		"MULTICA_BACKEND_MODE",
++		"MULTICA_ODOO_API_KEY",
++		"MULTICA_TASK_CREDENTIAL_FILE",
+ 		"MULTICA_AGENT_ID",
+ 		"MULTICA_TASK_ID",
+ 		"MULTICA_TOKEN",
+--- multica.orig/server/internal/cli/testmain_test.go
++++ multica/server/internal/cli/testmain_test.go
+@@ -20,6 +20,9 @@ import (
+ // t.Setenv overrides still take precedence.
+ func TestMain(m *testing.M) {
+ 	for _, key := range []string{
++		"MULTICA_BACKEND_MODE",
++		"MULTICA_ODOO_API_KEY",
++		"MULTICA_TASK_CREDENTIAL_FILE",
+ 		"MULTICA_AGENT_ID",
+ 		"MULTICA_TASK_ID",
+ 		"MULTICA_TOKEN",
+--- multica.orig/server/internal/daemon/testmain_test.go
++++ multica/server/internal/daemon/testmain_test.go
+@@ -24,6 +24,9 @@ func TestMain(m *testing.M) {
+ 		os.Exit(0)
+ 	}
+ 	for _, key := range []string{
++		"MULTICA_BACKEND_MODE",
++		"MULTICA_ODOO_API_KEY",
++		"MULTICA_TASK_CREDENTIAL_FILE",
+ 		"MULTICA_AGENT_ID",
+ 		"MULTICA_TASK_ID",
+ 		"MULTICA_TOKEN",
+--- multica.orig/server/cmd/multica/cmd_inbox.go
++++ multica/server/cmd/multica/cmd_inbox.go
+@@ -854,6 +854,9 @@ func runInboxSnooze(cmd *cobra.Command,
+ 		}
+ 		ctx, cancel := cli.APIContext(cmd.Context())
+ 		defer cancel()
++		if client.OdooBackend {
++			return fmt.Errorf("the Odoo backend requires notification IDs instead of --issue for snoozing")
++		}
+ 		ref, _ := cmd.Flags().GetString("issue")
+ 		issue, err := resolveIssueRef(ctx, client, ref)
+ 		if err != nil {
+@@ -893,6 +896,9 @@ func runInboxUnsnooze(cmd *cobra.Command
+ 	discard, _ := cmd.Flags().GetBool("discard")
+ 	var body any
+ 	if discard {
++		if os.Getenv("MULTICA_BACKEND_MODE") == "odoo" {
++			return fmt.Errorf("the Odoo backend does not support --discard")
++		}
+ 		body = map[string]bool{"discard": true}
+ 	}
+ 	if mode == "issue" {
+@@ -906,6 +912,9 @@ func runInboxUnsnooze(cmd *cobra.Command
+ 		}
+ 		ctx, cancel := cli.APIContext(cmd.Context())
+ 		defer cancel()
++		if client.OdooBackend {
++			return fmt.Errorf("the Odoo backend requires notification IDs instead of --issue for snoozing")
++		}
+ 		ref, _ := cmd.Flags().GetString("issue")
+ 		issue, err := resolveIssueRef(ctx, client, ref)
+ 		if err != nil {
+--- multica.orig/server/cmd/multica/cmd_issue_question.go
++++ multica/server/cmd/multica/cmd_issue_question.go
+@@ -111,6 +111,9 @@ func runIssueQuestionAsk(cmd *cobra.Comm
+ 	if err != nil {
+ 		return err
+ 	}
++	if client.OdooBackend {
++		return errors.New("the Odoo backend uses multica issue ask-human for decisions")
++	}
+ 	ctx, cancel := context.WithTimeout(context.Background(), cli.APITimeout())
+ 	defer cancel()
+ 
+--- multica.orig/server/cmd/multica/cmd_odoo_write_preconditions_test.go
++++ multica/server/cmd/multica/cmd_odoo_write_preconditions_test.go
+@@ -202,3 +202,18 @@ func TestOdooSkillBaseRevisionCapability
+ 		t.Fatal("supported Odoo must receive the conditional write")
+ 	}
+ }
++
++func TestOdooSkillVisibilityDoesNotPublish(t *testing.T) {
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
++	}))
++	defer server.Close()
++	setCLITestServerEnv(t, server.URL)
++	t.Setenv("MULTICA_BACKEND_MODE", "odoo")
++	cmd := newSkillUpdateTestCmd()
++	_ = cmd.Flags().Set("content", "restricted")
++	_ = cmd.Flags().Set("visibility", "members")
++	if err := runSkillUpdate(cmd, []string{"1"}); err == nil || !strings.Contains(err.Error(), "visibility") {
++		t.Fatalf("expected an unsupported visibility error, got %v", err)
++	}
++}
+--- multica.orig/server/cmd/multica/cmd_project.go
++++ multica/server/cmd/multica/cmd_project.go
+@@ -562,6 +562,9 @@ func runProjectCreate(cmd *cobra.Command
+ 	if cmd.Flags().Changed("workflow") {
+ 		ref, _ := cmd.Flags().GetString("workflow")
+ 		if !strings.EqualFold(strings.TrimSpace(ref), "default") {
++			if client.OdooBackend {
++				return fmt.Errorf("the Odoo backend does not support selecting a project workflow on creation")
++			}
+ 			workflow, err := resolveWorkflow(ctx, client, ref)
+ 			if err != nil {
+ 				return fmt.Errorf("resolve workflow: %w", err)
+--- multica.orig/server/cmd/multica/cmd_skill.go
++++ multica/server/cmd/multica/cmd_skill.go
+@@ -422,7 +422,7 @@ func runSkillCreate(cmd *cobra.Command,
+ 		}
+ 		body["config"] = config
+ 	}
+-	if err := addSkillVisibilityFlags(cmd, body); err != nil {
++	if err := addSkillVisibilityFlags(cmd, body, client.OdooBackend); err != nil {
+ 		return err
+ 	}
+ 
+@@ -473,7 +473,7 @@ func runSkillUpdate(cmd *cobra.Command,
+ 		}
+ 		body["config"] = config
+ 	}
+-	if err := addSkillVisibilityFlags(cmd, body); err != nil {
++	if err := addSkillVisibilityFlags(cmd, body, client.OdooBackend); err != nil {
+ 		return err
+ 	}
+ 
+@@ -508,7 +508,10 @@ func runSkillUpdate(cmd *cobra.Command,
+ 
+ // addSkillVisibilityFlags copies --visibility and --visible-to into a create
+ // or update body. The server validates the values.
+-func addSkillVisibilityFlags(cmd *cobra.Command, body map[string]any) error {
++func addSkillVisibilityFlags(cmd *cobra.Command, body map[string]any, odoo bool) error {
++	if odoo && (cmd.Flags().Changed("visibility") || cmd.Flags().Changed("visible-to")) {
++		return fmt.Errorf("the Odoo backend does not support skill visibility controls")
++	}
+ 	if cmd.Flags().Changed("visibility") {
+ 		v, _ := cmd.Flags().GetString("visibility")
+ 		if v != "workspace" && v != "members" {

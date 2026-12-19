@@ -36,7 +36,7 @@ Index: multica/server/internal/daemon/execenv/runtime_config_sections.go
 ===================================================================
 --- multica.orig/server/internal/daemon/execenv/runtime_config_sections.go
 +++ multica/server/internal/daemon/execenv/runtime_config_sections.go
-@@ -692,7 +692,7 @@ func writeWorkflowHeader(b *strings.Buil
+@@ -790,7 +790,7 @@ func writeWorkflowHeader(b *strings.Buil
  // Room shape is run context rather than an agent/provider invariant, so it is
  // emitted by daemon.BuildPrompt instead of fragmenting this cached brief across
  // group, direct, and unknown-audience chat sessions (MUL-5377, MUL-5442).
@@ -45,7 +45,7 @@ Index: multica/server/internal/daemon/execenv/runtime_config_sections.go
  	b.WriteString("**You are in chat mode.**\n\n")
  	b.WriteString("- Respond conversationally and helpfully to the user's message\n")
  	b.WriteString("- You have full access to the `multica` CLI to look up issues, workspace info, members, agents, etc.\n")
-@@ -700,7 +700,9 @@ func writeWorkflowChat(b *strings.Builde
+@@ -798,7 +798,9 @@ func writeWorkflowChat(b *strings.Builde
  	b.WriteString("- If asked about the workspace, use `multica workspace get --output json`\n")
  	b.WriteString("- If asked to perform actions (create issues, update status, etc.), use the appropriate CLI commands\n")
  	b.WriteString("- If the task requires code changes, use `multica repo checkout <url>` to get the code first. Use `--ref <branch-or-sha>` when you need an exact revision\n")
@@ -56,15 +56,7 @@ Index: multica/server/internal/daemon/execenv/runtime_config_sections.go
  	b.WriteString("- Keep responses concise and direct\n\n")
  }
  
-@@ -835,7 +837,6 @@ func writeRecentCommentBlock(b *strings.
- 	fmt.Fprintf(b, "  > %s\n", quoted)
- }
- 
--
- // writeWorkflowIssue emits stable instructions for all issue-bound runs.
- // Keep trigger IDs and per-turn facts in the user message to preserve prompt caching.
- // Status writes depend on advancing the issue's deliverable and use exact built-in
-@@ -1369,7 +1370,7 @@ func buildMetaSkillSegments(provider str
+@@ -1513,7 +1515,7 @@ func buildMetaSkillSegments(provider str
  	writeWorkflowHeader(&b)
  	switch taskKind {
  	case kindChat:

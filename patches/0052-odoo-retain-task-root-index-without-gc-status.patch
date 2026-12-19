@@ -2,7 +2,7 @@ Index: multica/server/internal/daemon/gc.go
 ===================================================================
 --- multica.orig/server/internal/daemon/gc.go
 +++ multica/server/internal/daemon/gc.go
-@@ -145,7 +145,8 @@ func (d *Daemon) runGCWithContext(ctx co
+@@ -146,7 +146,8 @@ func (d *Daemon) runGCWithContext(ctx co
  			}
  			status, statusErr := d.client.GetTaskGCCheck(ctx, taskID)
  			if statusErr != nil {

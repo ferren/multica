@@ -1,6 +1,6 @@
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -3977,8 +3977,8 @@ func (d *Daemon) registerTaskRepos(works
+@@ -4088,8 +4088,8 @@ func (d *Daemon) registerTaskRepos(works
  			if _, exists := ws.taskRepoRefs[taskID][url]; !exists {
  				ws.taskRepoRefs[taskID][url] = strings.TrimSpace(repo.Ref)
  			}
@@ -11,7 +11,7 @@
  					if ws.taskRepoSparsePaths[taskID] == nil {
  						ws.taskRepoSparsePaths[taskID] = make(map[string][]string, len(repos))
  					}
-@@ -4057,26 +4057,24 @@ func (d *Daemon) taskRepoDefaultSparsePa
+@@ -4168,26 +4168,24 @@ func (d *Daemon) taskRepoDefaultSparsePa
  	if !ok {
  		return nil
  	}

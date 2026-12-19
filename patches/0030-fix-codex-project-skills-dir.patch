@@ -43,7 +43,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	"testing"
  )
  
-@@ -693,6 +694,154 @@ func TestListRuntimeLocalSkills_CodexUse
+@@ -697,6 +698,154 @@ func TestListRuntimeLocalSkills_CodexUse
  	}
  }
  

@@ -2,7 +2,7 @@ Index: multica/server/cmd/multica/main.go
 ===================================================================
 --- multica.orig/server/cmd/multica/main.go
 +++ multica/server/cmd/multica/main.go
-@@ -65,6 +65,7 @@ func init() {
+@@ -71,6 +71,7 @@ func init() {
  	skillCmd.GroupID = groupCore
  	squadCmd.GroupID = groupCore
  	chatCmd.GroupID = groupCore
@@ -10,7 +10,7 @@ Index: multica/server/cmd/multica/main.go
  
  	// Runtime commands
  	daemonCmd.GroupID = groupRuntime
-@@ -77,6 +78,8 @@ func init() {
+@@ -84,6 +85,8 @@ func init() {
  	loginCmd.GroupID = groupAdditional
  	setupCmd.GroupID = groupAdditional
  	attachmentCmd.GroupID = groupAdditional

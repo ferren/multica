@@ -2,16 +2,16 @@ Index: multica/server/internal/daemon/client.go
 ===================================================================
 --- multica.orig/server/internal/daemon/client.go
 +++ multica/server/internal/daemon/client.go
-@@ -1079,6 +1079,7 @@ type (
+@@ -1150,6 +1150,7 @@ type (
  	PendingModelList        = protocol.DaemonHeartbeatPendingModelList
  	PendingLocalSkills      = protocol.DaemonHeartbeatPendingLocalSkills
  	PendingLocalSkillImport = protocol.DaemonHeartbeatPendingLocalSkillImport
 +	PendingMemoryScan       = protocol.DaemonHeartbeatPendingMemoryScan
  )
  
- func (c *Client) SendHeartbeat(ctx context.Context, runtimeID string) (*HeartbeatResponse, error) {
-@@ -1113,6 +1114,12 @@ func (c *Client) ReportLocalSkillImportR
- 	return c.postJSON(ctx, fmt.Sprintf("%s/daemon/runtimes/%s/local-skills/import/%s/result", c.pathPrefix, runtimeID, requestID), result, nil)
+ // HeartbeatBatchResponse aliases the wire type of the batch HTTP heartbeat.
+@@ -1268,6 +1269,12 @@ func (c *Client) ReportGithubStarResult(
+ 	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/runtimes/%s/github-star/%s/complete", runtimeID, requestID), result, nil)
  }
  
 +// ReportMemoryScanResult sends the runtime-local memory inventory back to the
@@ -22,12 +22,12 @@ Index: multica/server/internal/daemon/client.go
 +
  // WorkspaceInfo holds minimal workspace metadata returned by the API.
  type WorkspaceInfo struct {
- 	ID              string `json:"id"`
+ 	ID   string `json:"id"`
 Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -5302,6 +5302,11 @@ func (d *Daemon) handleHeartbeatActions(
+@@ -5591,6 +5591,11 @@ func (d *Daemon) handleHeartbeatActions(
  			go d.handleLocalSkillList(ctx, *rt, resp.PendingLocalSkills.ID)
  		}
  	}
@@ -39,7 +39,7 @@ Index: multica/server/internal/daemon/daemon.go
  	// Prefer the batch field (new backend); fall back to singular (old backend).
  	if len(resp.PendingLocalSkillImports) > 0 {
  		if rt := d.findRuntime(runtimeID); rt != nil {
-@@ -5626,6 +5631,55 @@ func (d *Daemon) handleLocalSkillList(ct
+@@ -5927,6 +5932,55 @@ func (d *Daemon) handleLocalSkillList(ct
  	})
  }
  
@@ -530,7 +530,7 @@ Index: multica/server/pkg/protocol/messages.go
 ===================================================================
 --- multica.orig/server/pkg/protocol/messages.go
 +++ multica/server/pkg/protocol/messages.go
-@@ -553,6 +553,10 @@ type DaemonHeartbeatAckPayload struct {
+@@ -612,6 +612,10 @@ type DaemonHeartbeatAckPayload struct {
  	// that don't know this field silently ignore it (standard JSON behavior)
  	// and fall back to the singular PendingLocalSkillImport above.
  	PendingLocalSkillImports []DaemonHeartbeatPendingLocalSkillImport `json:"pending_local_skill_imports,omitempty"`
@@ -541,7 +541,7 @@ Index: multica/server/pkg/protocol/messages.go
  }
  
  // HeartbeatStatusRuntimeGone is the ack Status used when the runtime row no
-@@ -590,3 +594,18 @@ type DaemonHeartbeatPendingLocalSkillImp
+@@ -703,3 +707,18 @@ type DaemonHeartbeatPendingLocalSkillImp
  	ID       string `json:"id"`
  	SkillKey string `json:"skill_key"`
  }

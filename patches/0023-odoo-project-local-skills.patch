@@ -2,7 +2,7 @@ Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -5299,7 +5299,7 @@ func (d *Daemon) handleHeartbeatActions(
+@@ -5588,7 +5588,7 @@ func (d *Daemon) handleHeartbeatActions(
  	}
  	if resp.PendingLocalSkills != nil {
  		if rt := d.findRuntime(runtimeID); rt != nil {
@@ -11,7 +11,7 @@ Index: multica/server/internal/daemon/daemon.go
  		}
  	}
  	if resp.PendingMemoryScan != nil {
-@@ -5601,10 +5601,10 @@ func (d *Daemon) handleModelList(ctx con
+@@ -5902,10 +5902,10 @@ func (d *Daemon) handleModelList(ctx con
  	})
  }
  
@@ -25,7 +25,7 @@ Index: multica/server/internal/daemon/daemon.go
  	if err != nil {
  		d.reportLocalSkillListResult(ctx, rt, requestID, map[string]any{
  			"status": "failed",
-@@ -5627,6 +5627,7 @@ func (d *Daemon) handleLocalSkillList(ct
+@@ -5928,6 +5928,7 @@ func (d *Daemon) handleLocalSkillList(ct
  		mcpSupported = false
  	}
  
@@ -33,7 +33,7 @@ Index: multica/server/internal/daemon/daemon.go
  	d.reportLocalSkillListResult(ctx, rt, requestID, map[string]any{
  		"status":        "completed",
  		"skills":        skills,
-@@ -5743,7 +5744,7 @@ func (d *Daemon) reportMemoryWriteResult
+@@ -6044,7 +6045,7 @@ func (d *Daemon) reportMemoryWriteResult
  func (d *Daemon) handleLocalSkillImport(ctx context.Context, rt Runtime, pending PendingLocalSkillImport) {
  	d.logger.Info("runtime local skill import requested", "runtime_id", rt.ID, "request_id", pending.ID, "provider", rt.Provider, "skill_key", pending.SkillKey)
  
@@ -226,7 +226,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
 ===================================================================
 --- multica.orig/server/internal/daemon/local_skills_test.go
 +++ multica/server/internal/daemon/local_skills_test.go
-@@ -81,7 +81,7 @@ func TestListRuntimeLocalSkills_Claude(t
+@@ -85,7 +85,7 @@ func TestListRuntimeLocalSkills_Claude(t
  		".secret":            "ignored",
  	})
  
@@ -235,7 +235,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -125,7 +125,7 @@ func TestListRuntimeLocalSkills_Mcode(t
+@@ -129,7 +129,7 @@ func TestListRuntimeLocalSkills_Mcode(t
  		"SKILL.md": "---\nname: MCode Review\ndescription: Review code with MiniMax Code\n---\n",
  	})
  
@@ -244,7 +244,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -157,7 +157,7 @@ func TestListRuntimeLocalSkills_Codebudd
+@@ -161,7 +161,7 @@ func TestListRuntimeLocalSkills_Codebudd
  		"SKILL.md": "---\nname: Claude Review\ndescription: Should not appear for codebuddy\n---\n# Claude Review\n",
  	})
  
@@ -253,7 +253,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -195,7 +195,7 @@ func TestRuntimeLocalSkills_CodebuddyExc
+@@ -199,7 +199,7 @@ func TestRuntimeLocalSkills_CodebuddyExc
  		"SKILL.md": "---\nname: Claude Plugin Skill\n---\n",
  	})
  
@@ -262,7 +262,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -206,7 +206,7 @@ func TestRuntimeLocalSkills_CodebuddyExc
+@@ -210,7 +210,7 @@ func TestRuntimeLocalSkills_CodebuddyExc
  		t.Fatalf("CodeBuddy must not list Claude plugin skills, got %#v", skills)
  	}
  
@@ -271,7 +271,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if !supported {
  		t.Fatal("codebuddy should be supported for import")
  	}
-@@ -226,7 +226,7 @@ func TestListRuntimeLocalSkills_ClaudeEn
+@@ -230,7 +230,7 @@ func TestListRuntimeLocalSkills_ClaudeEn
  		"SKILL.md": "---\nname: Design to code\ndescription: Turn a design into code\n---\n# Design\n",
  	})
  
@@ -280,7 +280,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatal(err)
  	}
-@@ -241,7 +241,7 @@ func TestListRuntimeLocalSkills_ClaudeEn
+@@ -245,7 +245,7 @@ func TestListRuntimeLocalSkills_ClaudeEn
  		t.Fatalf("plugin skill origin = %#v", got)
  	}
  
@@ -289,7 +289,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil || !supported {
  		t.Fatalf("load plugin bundle: supported=%v err=%v", supported, err)
  	}
-@@ -258,7 +258,7 @@ func TestListRuntimeLocalSkills_ClaudeDi
+@@ -262,7 +262,7 @@ func TestListRuntimeLocalSkills_ClaudeDi
  		"SKILL.md": "---\nname: Design to code\n---\n",
  	})
  
@@ -298,7 +298,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil || !supported {
  		t.Fatalf("supported=%v err=%v", supported, err)
  	}
-@@ -275,7 +275,7 @@ func TestListRuntimeLocalSkills_Kiro(t *
+@@ -279,7 +279,7 @@ func TestListRuntimeLocalSkills_Kiro(t *
  		"SKILL.md": "---\nname: Kiro Review\ndescription: Review code with Kiro\n---\n# Kiro Review\n",
  	})
  
@@ -307,7 +307,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -382,7 +382,7 @@ func TestLocalSkills_DiscoversACPProvide
+@@ -386,7 +386,7 @@ func TestLocalSkills_DiscoversACPProvide
  				"notes.md": "notes",
  			})
  
@@ -316,7 +316,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  			if err != nil {
  				t.Fatalf("listRuntimeLocalSkills: %v", err)
  			}
-@@ -405,7 +405,7 @@ func TestLocalSkills_DiscoversACPProvide
+@@ -409,7 +409,7 @@ func TestLocalSkills_DiscoversACPProvide
  				t.Fatalf("source_path = %q, want %q", skills[0].SourcePath, wantPath)
  			}
  
@@ -325,7 +325,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  			if err != nil {
  				t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  			}
-@@ -487,7 +487,7 @@ func TestListRuntimeLocalSkills_HermesFo
+@@ -491,7 +491,7 @@ func TestListRuntimeLocalSkills_HermesFo
  				wantKeys = []string{"review-helper", "shared-helper"}
  			}
  
@@ -334,7 +334,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  			if err != nil {
  				t.Fatalf("listRuntimeLocalSkills: %v", err)
  			}
-@@ -511,7 +511,7 @@ func TestListRuntimeLocalSkills_HermesFo
+@@ -515,7 +515,7 @@ func TestListRuntimeLocalSkills_HermesFo
  				t.Fatalf("source_path = %q, want %q", skills[0].SourcePath, want)
  			}
  
@@ -343,7 +343,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  			if err != nil {
  				t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  			}
-@@ -544,7 +544,7 @@ func TestListRuntimeLocalSkills_GrokUses
+@@ -548,7 +548,7 @@ func TestListRuntimeLocalSkills_GrokUses
  		"SKILL.md": "---\nname: Wrong Home\n---\n# Wrong\n",
  	})
  
@@ -352,7 +352,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -558,7 +558,7 @@ func TestListRuntimeLocalSkills_GrokUses
+@@ -562,7 +562,7 @@ func TestListRuntimeLocalSkills_GrokUses
  		t.Fatalf("source_path = %q, want custom GROK_HOME path", skills[0].SourcePath)
  	}
  
@@ -361,7 +361,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -579,7 +579,7 @@ func TestListRuntimeLocalSkills_QwenUses
+@@ -583,7 +583,7 @@ func TestListRuntimeLocalSkills_QwenUses
  		"SKILL.md": "---\nname: Wrong Home\n---\n# Wrong\n",
  	})
  
@@ -370,7 +370,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -593,7 +593,7 @@ func TestListRuntimeLocalSkills_QwenUses
+@@ -597,7 +597,7 @@ func TestListRuntimeLocalSkills_QwenUses
  		t.Fatalf("source_path = %q, want custom QWEN_HOME path", skills[0].SourcePath)
  	}
  
@@ -379,7 +379,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -633,7 +633,7 @@ func TestListRuntimeLocalSkills_FollowsS
+@@ -637,7 +637,7 @@ func TestListRuntimeLocalSkills_FollowsS
  		"SKILL.md": "---\nname: Review Helper\n---\n",
  	})
  
@@ -388,7 +388,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -675,7 +675,7 @@ func TestListRuntimeLocalSkills_CodexUse
+@@ -679,7 +679,7 @@ func TestListRuntimeLocalSkills_CodexUse
  		"SKILL.md": "# Wrong Home\n",
  	})
  
@@ -397,7 +397,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -721,7 +721,7 @@ func TestListRuntimeLocalSkills_Descends
+@@ -725,7 +725,7 @@ func TestListRuntimeLocalSkills_Descends
  		"SKILL.md": "---\nname: Release Reporter\n---\n",
  	})
  
@@ -406,7 +406,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -752,7 +752,7 @@ func TestLoadRuntimeLocalSkillBundle_Ope
+@@ -756,7 +756,7 @@ func TestLoadRuntimeLocalSkillBundle_Ope
  		"examples/sample.md": "sample body",
  	})
  
@@ -415,7 +415,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -787,7 +787,7 @@ func TestListRuntimeLocalSkills_OpenClaw
+@@ -791,7 +791,7 @@ func TestListRuntimeLocalSkills_OpenClaw
  		"SKILL.md": "# Planner\n",
  	})
  
@@ -424,7 +424,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -813,7 +813,7 @@ func TestLoadRuntimeLocalSkillBundle_Cur
+@@ -817,7 +817,7 @@ func TestLoadRuntimeLocalSkillBundle_Cur
  		".hidden/skip.txt": "ignore",
  	})
  
@@ -433,7 +433,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -846,7 +846,7 @@ func TestListRuntimeLocalSkills_Discover
+@@ -850,7 +850,7 @@ func TestListRuntimeLocalSkills_Discover
  		"docs/info.md": "info",
  	})
  
@@ -442,7 +442,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -887,7 +887,7 @@ func TestLoadRuntimeLocalSkillBundle_Imp
+@@ -891,7 +891,7 @@ func TestLoadRuntimeLocalSkillBundle_Imp
  		"scripts/run.sh":  "echo hi",
  	})
  
@@ -451,7 +451,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -921,7 +921,7 @@ func TestLocalSkills_ProviderRootWinsOnK
+@@ -925,7 +925,7 @@ func TestLocalSkills_ProviderRootWinsOnK
  		"SKILL.md": "---\nname: Universal Copy\n---\n# universal\n",
  	})
  
@@ -460,7 +460,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -939,7 +939,7 @@ func TestLocalSkills_ProviderRootWinsOnK
+@@ -943,7 +943,7 @@ func TestLocalSkills_ProviderRootWinsOnK
  	}
  
  	// Load must resolve to the provider copy too, matching the list.
@@ -469,7 +469,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -963,7 +963,7 @@ func TestListRuntimeLocalSkills_MergesBo
+@@ -967,7 +967,7 @@ func TestListRuntimeLocalSkills_MergesBo
  		"SKILL.md": "---\nname: Universal Only\n---\n",
  	})
  
@@ -478,7 +478,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -998,7 +998,7 @@ func TestListRuntimeLocalSkills_MissingU
+@@ -1002,7 +1002,7 @@ func TestListRuntimeLocalSkills_MissingU
  	})
  	// No ~/.agents/skills created.
  
@@ -487,7 +487,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -1015,7 +1015,7 @@ func TestListRuntimeLocalSkills_BothRoot
+@@ -1019,7 +1019,7 @@ func TestListRuntimeLocalSkills_BothRoot
  	home := t.TempDir()
  	redirectTestHome(t, home)
  
@@ -496,7 +496,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -1036,7 +1036,7 @@ func TestListRuntimeLocalSkills_NestedSk
+@@ -1040,7 +1040,7 @@ func TestListRuntimeLocalSkills_NestedSk
  		"SKILL.md": "---\nname: Release Reporter\n---\n",
  	})
  
@@ -505,7 +505,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -1047,7 +1047,7 @@ func TestListRuntimeLocalSkills_NestedSk
+@@ -1051,7 +1051,7 @@ func TestListRuntimeLocalSkills_NestedSk
  		t.Fatalf("root = %q, want %q", skills[0].Root, localSkillRootUniversal)
  	}
  
@@ -514,7 +514,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -1070,7 +1070,7 @@ func TestLoadRuntimeLocalSkillBundle_Fal
+@@ -1074,7 +1074,7 @@ func TestLoadRuntimeLocalSkillBundle_Fal
  		"SKILL.md": "---\nname: Only Universal\n---\n# only universal\n",
  	})
  
@@ -523,7 +523,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -1100,7 +1100,7 @@ func TestLoadRuntimeLocalSkillBundle_Doe
+@@ -1104,7 +1104,7 @@ func TestLoadRuntimeLocalSkillBundle_Doe
  		"SKILL.md": "---\nname: Universal Clash\n---\n",
  	})
  
@@ -532,7 +532,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err == nil {
  		t.Fatalf("expected an error, got bundle %+v", bundle)
  	}
-@@ -1129,7 +1129,7 @@ func TestListRuntimeLocalSkills_PerRootV
+@@ -1133,7 +1133,7 @@ func TestListRuntimeLocalSkills_PerRootV
  		t.Fatalf("symlink: %v", err)
  	}
  
@@ -541,7 +541,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -1175,7 +1175,7 @@ func TestLoadRuntimeLocalSkillBundle_Pro
+@@ -1179,7 +1179,7 @@ func TestLoadRuntimeLocalSkillBundle_Pro
  	})
  
  	// list must surface exactly the universal skill at key "shadowed".
@@ -550,7 +550,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("listRuntimeLocalSkills: %v", err)
  	}
-@@ -1191,7 +1191,7 @@ func TestLoadRuntimeLocalSkillBundle_Pro
+@@ -1195,7 +1195,7 @@ func TestLoadRuntimeLocalSkillBundle_Pro
  
  	// load must resolve to the SAME universal skill list showed — not error on
  	// the invalid provider dir.
@@ -559,7 +559,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v (load disagreed with list)", err)
  	}
-@@ -1222,7 +1222,7 @@ func TestLoadRuntimeLocalSkillBundle_Pro
+@@ -1226,7 +1226,7 @@ func TestLoadRuntimeLocalSkillBundle_Pro
  		"SKILL.md": "---\nname: Filish\n---\n# Filish\n",
  	})
  
@@ -568,7 +568,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil {
  		t.Fatalf("loadRuntimeLocalSkillBundle: %v", err)
  	}
-@@ -1462,7 +1462,7 @@ func TestClaudeLocalSkillsUseDaemonConfi
+@@ -1466,7 +1466,7 @@ func TestClaudeLocalSkillsUseDaemonConfi
  	installPath := writeTestClaudePlugin(t, isolatedHome, "example@fixture", "example", true)
  	writeTestLocalSkill(t, filepath.Join(installPath, "skills"), "plugin-skill", skillFiles)
  
@@ -577,7 +577,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	if err != nil || !supported || len(skills) != 2 {
  		t.Fatalf("list: supported=%v err=%v skills=%+v", supported, err, skills)
  	}
-@@ -1474,7 +1474,7 @@ func TestClaudeLocalSkillsUseDaemonConfi
+@@ -1478,7 +1478,7 @@ func TestClaudeLocalSkillsUseDaemonConfi
  		if !found {
  			t.Errorf("missing %q in list: %+v", key, skills)
  		}
@@ -590,7 +590,7 @@ Index: multica/server/pkg/protocol/messages.go
 ===================================================================
 --- multica.orig/server/pkg/protocol/messages.go
 +++ multica/server/pkg/protocol/messages.go
-@@ -591,6 +591,11 @@ type DaemonHeartbeatPendingModelList str
+@@ -704,6 +704,11 @@ type DaemonHeartbeatPendingModelList str
  // local-skill inventory.
  type DaemonHeartbeatPendingLocalSkills struct {
  	ID string `json:"id"`
@@ -602,7 +602,7 @@ Index: multica/server/pkg/protocol/messages.go
  }
  
  // DaemonHeartbeatPendingLocalSkillImport describes a request to import a
-@@ -598,6 +603,10 @@ type DaemonHeartbeatPendingLocalSkills s
+@@ -711,6 +716,10 @@ type DaemonHeartbeatPendingLocalSkills s
  type DaemonHeartbeatPendingLocalSkillImport struct {
  	ID       string `json:"id"`
  	SkillKey string `json:"skill_key"`

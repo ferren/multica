@@ -94,7 +94,7 @@ Index: multica/server/internal/daemon/local_skills_test.go
  	"os"
  	"path/filepath"
  	"reflect"
-@@ -1628,3 +1629,103 @@ func TestClaudeLocalSkillsUseDaemonConfi
+@@ -1632,3 +1633,103 @@ func TestClaudeLocalSkillsUseDaemonConfi
  		}
  	}
  }

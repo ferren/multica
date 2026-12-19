@@ -10,18 +10,12 @@ Index: multica/server/internal/daemon/client.go
  )
  
  // requestError is returned by postJSON/getJSON when the server responds with an error status.
-@@ -98,9 +99,28 @@ func isRuntimeNotFoundError(err error) b
- 
- // Client handles HTTP communication with the Multica server daemon API.
- type Client struct {
--	baseURL string
--	token   string
--	client  *http.Client
-+	baseURL    string
-+	token      string
-+	client     *http.Client
-+	pathPrefix string // "/api" for native Multica, "/multica" for Odoo backend
-+	wsListPath string // "/workspaces" for native, "/daemon/workspaces" for Odoo
+@@ -102,6 +103,25 @@ type Client struct {
+ 	baseURL         string
+ 	token           string
+ 	client          *http.Client
++	pathPrefix      string // "/api" for native Multica, "/multica" for Odoo backend
++	wsListPath      string // "/workspaces" for native, "/daemon/workspaces" for Odoo
 +
 +	// Odoo OpenAPI dual-token auth. When apiKey is set, requests use
 +	// X-GALAXY-ACCESS-TOKEN + X-GALAXY-API-KEY headers instead of
@@ -42,7 +36,7 @@ Index: multica/server/internal/daemon/client.go
  
  	// bundleClient downloads skill bundles. Unlike client it carries no fixed
  	// Timeout: bundles can be large and slow on jittery links, so the caller
-@@ -132,6 +152,8 @@ func NewClient(baseURL string) *Client {
+@@ -135,6 +155,8 @@ func NewClient(baseURL string) *Client {
  		bundleClient: &http.Client{Transport: newAPITransport()},
  		platform:     "daemon",
  		os:           normalizeGOOS(runtime.GOOS),
@@ -51,7 +45,7 @@ Index: multica/server/internal/daemon/client.go
  	}
  }
  
-@@ -145,6 +167,12 @@ func newAPITransport() http.RoundTripper
+@@ -148,6 +170,12 @@ func newAPITransport() http.RoundTripper
  	return rt
  }
  
@@ -64,7 +58,7 @@ Index: multica/server/internal/daemon/client.go
  // CloseIdleConnections drops pooled daemon HTTP connections. The
  // daemon calls this after repeated heartbeat transport failures so a stale
  // keep-alive socket from a server restart cannot delay recovery indefinitely.
-@@ -231,6 +259,22 @@ func daemonCommonCapabilities() []string
+@@ -237,6 +265,22 @@ func daemonCommonCapabilities() []string
  	}
  }
  
@@ -87,7 +81,7 @@ Index: multica/server/internal/daemon/client.go
  // SetToken sets the auth token for authenticated requests.
  func (c *Client) SetToken(token string) {
  	c.token = token
-@@ -241,11 +285,137 @@ func (c *Client) Token() string {
+@@ -247,11 +291,137 @@ func (c *Client) Token() string {
  	return c.token
  }
  
@@ -226,7 +220,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return resp.Task, nil
-@@ -341,7 +511,7 @@ func (c *Client) claimTasksWithBody(ctx
+@@ -347,7 +517,7 @@ func (c *Client) claimTasksWithBody(ctx
  	reqCtx, cancel := context.WithTimeout(ctx, batchClaimRequestTimeout)
  	defer cancel()
  	var resp claimTasksResult
@@ -235,7 +229,7 @@ Index: multica/server/internal/daemon/client.go
  		return claimTasksResult{}, err
  	}
  	return resp, nil
-@@ -472,7 +642,7 @@ func (c *Client) ResolveSkillBundle(ctx
+@@ -478,7 +648,7 @@ func (c *Client) ResolveSkillBundle(ctx
  		Bundles []SkillData `json:"bundles"`
  	}
  	var stats TransferStats
@@ -244,7 +238,7 @@ Index: multica/server/internal/daemon/client.go
  	if err := c.postJSONViaWithRetry(ctx, c.bundleClient, path, map[string]any{
  		"skills": []SkillRefData{ref},
  	}, &resp, skillBundleResolveRetrySchedule, &stats); err != nil {
-@@ -485,7 +655,7 @@ func (c *Client) ResolveSkillBundle(ctx
+@@ -491,7 +661,7 @@ func (c *Client) ResolveSkillBundle(ctx
  }
  
  func (c *Client) ExtendTaskPrepareLease(ctx context.Context, runtimeID, taskID string) error {
@@ -253,7 +247,7 @@ Index: multica/server/internal/daemon/client.go
  }
  
  type TaskSupplement struct {
-@@ -562,7 +732,7 @@ func (c *Client) StartTask(ctx context.C
+@@ -568,7 +738,7 @@ func (c *Client) StartTask(ctx context.C
  		}
  		return nil
  	}
@@ -262,7 +256,7 @@ Index: multica/server/internal/daemon/client.go
  	if !task.StartClaimSupported {
  		// Old servers have no safe replay contract. Preserve one attempt.
  		err := c.postJSON(ctx, path, map[string]any{"capabilities": capabilities}, decodeResponse)
-@@ -595,7 +765,7 @@ func (c *Client) StartTask(ctx context.C
+@@ -601,7 +771,7 @@ func (c *Client) StartTask(ctx context.C
  // underlying SQL filters on status='dispatched', so the second call is a
  // 400 the daemon swallows and proceeds to wait).
  func (c *Client) MarkTaskWaitingLocalDirectory(ctx context.Context, taskID, reason string) error {
@@ -271,12 +265,16 @@ Index: multica/server/internal/daemon/client.go
  		"reason": reason,
  	}, nil)
  }
-@@ -655,11 +825,11 @@ func (c *Client) AckTaskCancelled(ctx co
+@@ -667,7 +837,7 @@ func (c *Client) AckTaskCancelled(ctx co
  	if ack.RetiredSessionID != "" {
  		body["retired_session_id"] = ack.RetiredSessionID
  	}
 -	return c.postJSONWithRetry(ctx, fmt.Sprintf("/api/daemon/tasks/%s/cancel-ack", taskID), body, nil, defaultTerminalRetrySchedule)
 +	return c.postJSONWithRetry(ctx, fmt.Sprintf("%s/daemon/tasks/%s/cancel-ack", c.pathPrefix, taskID), body, nil, defaultTerminalRetrySchedule)
+ }
+ 
+ // ConfirmTaskProcessCleanup reports that every process a finished
+@@ -683,7 +853,7 @@ func (c *Client) ConfirmTaskProcessClean
  }
  
  func (c *Client) ReportProgress(ctx context.Context, taskID, summary string, step, total int) error {
@@ -285,16 +283,16 @@ Index: multica/server/internal/daemon/client.go
  		"summary": summary,
  		"step":    step,
  		"total":   total,
-@@ -687,7 +857,7 @@ type TaskMessageData struct {
- }
- 
- func (c *Client) ReportTaskMessages(ctx context.Context, taskID string, messages []TaskMessageData) error {
--	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/messages", taskID), map[string]any{
-+	return c.postJSON(ctx, fmt.Sprintf("%s/daemon/tasks/%s/messages", c.pathPrefix, taskID), map[string]any{
- 		"messages": messages,
- 	}, nil)
- }
-@@ -716,14 +886,14 @@ func (c *Client) completeTaskWithRetrySc
+@@ -726,7 +896,7 @@ func (c *Client) ReportTaskMessages(ctx
+ 	var resp struct {
+ 		FlushIntervalMs int64 `json:"flush_interval_ms"`
+ 	}
+-	err := c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/messages", taskID), body, responseDecoder(func(r io.Reader) error {
++	err := c.postJSON(ctx, fmt.Sprintf("%s/daemon/tasks/%s/messages", c.pathPrefix, taskID), body, responseDecoder(func(r io.Reader) error {
+ 		// A 2xx means the batch is stored. An unreadable body only means
+ 		// the server gave no interval, so it must not turn into a retry.
+ 		_ = json.NewDecoder(r).Decode(&resp)
+@@ -767,14 +937,14 @@ func (c *Client) completeTaskWithRetrySc
  	if retiredSessionID != "" {
  		body["retired_session_id"] = retiredSessionID
  	}
@@ -311,7 +309,7 @@ Index: multica/server/internal/daemon/client.go
  		"usage": usage,
  	}, nil)
  }
-@@ -861,7 +1031,7 @@ func (c *Client) failTaskWithRetrySchedu
+@@ -932,7 +1102,7 @@ func (c *Client) failTaskWithRetrySchedu
  	if !body.NoToolCallsStarted && body.FailureReason == taskfailure.ReasonAgentProviderNetwork.String() && taskfailure.IsTraePromptStreamDisconnect(body.Error) {
  		body.FailureReason = taskfailure.ReasonAgentProviderServerError.String()
  	}
@@ -320,7 +318,7 @@ Index: multica/server/internal/daemon/client.go
  }
  
  // PinTaskSession persists the agent's session_id and work_dir on the task
-@@ -877,14 +1047,14 @@ func (c *Client) PinTaskSession(ctx cont
+@@ -948,14 +1118,14 @@ func (c *Client) PinTaskSession(ctx cont
  	if workDir != "" {
  		body["work_dir"] = workDir
  	}
@@ -337,7 +335,7 @@ Index: multica/server/internal/daemon/client.go
  }
  
  // GetTaskStatus returns the current status of a task. Used by the daemon to
-@@ -894,7 +1064,7 @@ func (c *Client) GetTaskStatus(ctx conte
+@@ -965,7 +1135,7 @@ func (c *Client) GetTaskStatus(ctx conte
  	var resp struct {
  		Status string `json:"status"`
  	}
@@ -346,22 +344,37 @@ Index: multica/server/internal/daemon/client.go
  		return "", err
  	}
  	return resp.Status, nil
-@@ -913,7 +1083,7 @@ type (
- 
- func (c *Client) SendHeartbeat(ctx context.Context, runtimeID string) (*HeartbeatResponse, error) {
+@@ -1008,7 +1178,19 @@ func (c *Client) SendHeartbeat(ctx conte
+ 		body["reason"] = reason
+ 	}
  	var resp HeartbeatResponse
--	if err := c.postJSON(ctx, "/api/daemon/heartbeat", map[string]any{
-+	if err := c.postJSON(ctx, c.pathPrefix+"/daemon/heartbeat", map[string]any{
- 		"runtime_id":             runtimeID,
- 		"supports_batch_import":  true,
- 		"supports_queued_update": true,
-@@ -925,28 +1095,30 @@ func (c *Client) SendHeartbeat(ctx conte
+-	if err := c.postJSON(ctx, "/api/daemon/heartbeat", body, &resp); err != nil {
++	if c.pathPrefix == "/multica" {
++		// Odoo sends a boolean restart flag, native servers send a restart request.
++		var ack struct {
++			HeartbeatResponse
++			Restart bool `json:"pending_restart"`
++		}
++		if err := c.postJSON(ctx, c.pathPrefix+"/daemon/heartbeat", body, &ack); err != nil {
++			return nil, err
++		}
++		ack.OdooPendingRestart = ack.Restart
++		return &ack.HeartbeatResponse, nil
++	}
++	if err := c.postJSON(ctx, c.pathPrefix+"/daemon/heartbeat", body, &resp); err != nil {
+ 		return nil, err
+ 	}
+ 	return &resp, nil
+@@ -1045,7 +1227,7 @@ func (c *Client) SendHeartbeatBatch(ctx
  
  // ReportUpdateResult sends the CLI update result back to the server.
  func (c *Client) ReportUpdateResult(ctx context.Context, runtimeID, updateID string, result map[string]any) error {
 -	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/runtimes/%s/update/%s/result", runtimeID, updateID), result, nil)
 +	return c.postJSON(ctx, fmt.Sprintf("%s/daemon/runtimes/%s/update/%s/result", c.pathPrefix, runtimeID, updateID), result, nil)
  }
+ 
+ // ReportCLITools reports companion CLI tool readiness (e.g. lark-cli) for this
+@@ -1058,17 +1240,17 @@ func (c *Client) ReportCLITools(ctx cont
  
  // ReportModelListResult sends the model-discovery result back to the server.
  func (c *Client) ReportModelListResult(ctx context.Context, runtimeID, requestID string, result map[string]any) error {
@@ -381,18 +394,17 @@ Index: multica/server/internal/daemon/client.go
 +	return c.postJSON(ctx, fmt.Sprintf("%s/daemon/runtimes/%s/local-skills/import/%s/result", c.pathPrefix, runtimeID, requestID), result, nil)
  }
  
- // WorkspaceInfo holds minimal workspace metadata returned by the API.
- type WorkspaceInfo struct {
--	ID   string `json:"id"`
--	Name string `json:"name"`
-+	ID              string `json:"id"`
-+	Name            string `json:"name"`
-+	RuntimeID       string `json:"runtime_id,omitempty"`
-+	RuntimeProvider string `json:"runtime_provider,omitempty"`
+ // ClaimGithubStarRequest claims the next pending hardcoded multica-ai/multica
+@@ -1096,6 +1278,8 @@ type WorkspaceInfo struct {
+ 	// which means "unknown — always re-read" (MUL-11124).
+ 	ConfigVersion          string `json:"config_version,omitempty"`
+ 	RuntimeProfilesVersion string `json:"runtime_profiles_version,omitempty"`
++	RuntimeID              string `json:"runtime_id,omitempty"`
++	RuntimeProvider        string `json:"runtime_provider,omitempty"`
  }
  
  // RenewTokenResponse mirrors handler.RenewPATResponse — kept loose (string +
-@@ -974,15 +1146,19 @@ func (c *Client) RenewToken(ctx context.
+@@ -1123,15 +1307,19 @@ func (c *Client) RenewToken(ctx context.
  // daemon. New servers expose a daemon-specific endpoint with ETag support;
  // when an installed daemon talks to an older server, the first 404 switches
  // this process to the legacy full-workspace endpoint for compatibility.
@@ -415,7 +427,7 @@ Index: multica/server/internal/daemon/client.go
  	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
  	if err != nil {
  		return nil, err
-@@ -1007,7 +1183,7 @@ func (c *Client) ListWorkspaces(ctx cont
+@@ -1156,7 +1344,7 @@ func (c *Client) ListWorkspaces(ctx cont
  		c.workspaceETag = ""
  		c.workspaceCache = nil
  		c.workspaceCacheValid = false
@@ -424,7 +436,7 @@ Index: multica/server/internal/daemon/client.go
  	}
  	if resp.StatusCode == http.StatusNotModified {
  		if !c.workspaceCacheValid {
-@@ -1030,9 +1206,13 @@ func (c *Client) ListWorkspaces(ctx cont
+@@ -1179,9 +1367,13 @@ func (c *Client) ListWorkspaces(ctx cont
  	return append([]WorkspaceInfo(nil), workspaces...), nil
  }
  
@@ -440,7 +452,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return workspaces, nil
-@@ -1098,7 +1278,7 @@ func (c *Client) GetIssueGCChecks(ctx co
+@@ -1247,7 +1439,7 @@ func (c *Client) GetIssueGCChecks(ctx co
  		return c.getLegacyIssueGCChecks(ctx, issueIDs), nil
  	}
  
@@ -449,7 +461,7 @@ Index: multica/server/internal/daemon/client.go
  	var resp issueGCBatchResponse
  	err := c.postJSON(ctx, path, map[string]any{"issue_ids": issueIDs}, &resp)
  	if err != nil {
-@@ -1143,7 +1323,7 @@ func (c *Client) getLegacyIssueGCChecks(
+@@ -1292,7 +1484,7 @@ func (c *Client) getLegacyIssueGCChecks(
  // GetIssueGCCheck returns the status and updated_at of an issue for GC decisions.
  func (c *Client) GetIssueGCCheck(ctx context.Context, issueID string) (*IssueGCStatus, error) {
  	var resp IssueGCStatus
@@ -458,7 +470,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return &resp, nil
-@@ -1161,7 +1341,7 @@ type ChatSessionGCStatus struct {
+@@ -1310,7 +1502,7 @@ type ChatSessionGCStatus struct {
  // signal.
  func (c *Client) GetChatSessionGCCheck(ctx context.Context, sessionID string) (*ChatSessionGCStatus, error) {
  	var resp ChatSessionGCStatus
@@ -467,7 +479,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return &resp, nil
-@@ -1180,7 +1360,7 @@ type AutopilotRunGCStatus struct {
+@@ -1329,7 +1521,7 @@ type AutopilotRunGCStatus struct {
  // GetAutopilotRunGCCheck returns the status of an autopilot run for GC decisions.
  func (c *Client) GetAutopilotRunGCCheck(ctx context.Context, runID string) (*AutopilotRunGCStatus, error) {
  	var resp AutopilotRunGCStatus
@@ -476,7 +488,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return &resp, nil
-@@ -1197,7 +1377,7 @@ type TaskGCStatus struct {
+@@ -1346,7 +1538,7 @@ type TaskGCStatus struct {
  // GetTaskGCCheck returns the status of an agent task for GC decisions.
  func (c *Client) GetTaskGCCheck(ctx context.Context, taskID string) (*TaskGCStatus, error) {
  	var resp TaskGCStatus
@@ -485,7 +497,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return &resp, nil
-@@ -1246,7 +1426,7 @@ func (c *Client) Deregister(ctx context.
+@@ -1520,7 +1712,7 @@ func (c *Client) Deregister(ctx context.
  	if len(reasons) > 0 {
  		body["offline_reasons"] = reasons
  	}
@@ -494,7 +506,7 @@ Index: multica/server/internal/daemon/client.go
  }
  
  // RegisterResponse holds the server's response to a daemon registration.
-@@ -1260,7 +1440,24 @@ type RegisterResponse struct {
+@@ -1534,7 +1726,24 @@ type RegisterResponse struct {
  
  func (c *Client) Register(ctx context.Context, req map[string]any) (*RegisterResponse, error) {
  	var resp RegisterResponse
@@ -520,7 +532,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return &resp, nil
-@@ -1278,7 +1475,7 @@ type WorkspaceReposResponse struct {
+@@ -1552,7 +1761,7 @@ type WorkspaceReposResponse struct {
  
  func (c *Client) GetWorkspaceRepos(ctx context.Context, workspaceID string) (*WorkspaceReposResponse, error) {
  	var resp WorkspaceReposResponse
@@ -529,7 +541,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return &resp, nil
-@@ -1356,7 +1553,7 @@ type RuntimeProfilesResponse struct {
+@@ -1630,7 +1839,7 @@ type RuntimeProfilesResponse struct {
  // continues with built-in runtimes only.
  func (c *Client) GetRuntimeProfiles(ctx context.Context, workspaceID, daemonID string) (*RuntimeProfilesResponse, error) {
  	var resp RuntimeProfilesResponse
@@ -538,7 +550,7 @@ Index: multica/server/internal/daemon/client.go
  		return nil, err
  	}
  	return &resp, nil
-@@ -1497,29 +1694,41 @@ func (c *Client) postJSONVia(ctx context
+@@ -1771,29 +1980,41 @@ func (c *Client) postJSONVia(ctx context
  // produced a response" apart from "the body arrived too slowly to finish" —
  // see TransferStats.
  func (c *Client) postJSONViaObserved(ctx context.Context, httpClient *http.Client, path string, reqBody any, respBody any, stats *TransferStats) error {
@@ -592,7 +604,7 @@ Index: multica/server/internal/daemon/client.go
  	defer resp.Body.Close()
  	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
  		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-@@ -1538,7 +1747,46 @@ func (c *Client) postJSONViaObserved(ctx
+@@ -1812,7 +2033,46 @@ func (c *Client) postJSONViaObserved(ctx
  }
  
  func (c *Client) getJSON(ctx context.Context, path string, respBody any) error {
@@ -644,7 +656,7 @@ Index: multica/server/internal/daemon/config.go
 ===================================================================
 --- multica.orig/server/internal/daemon/config.go
 +++ multica/server/internal/daemon/config.go
-@@ -201,6 +201,8 @@ type Config struct {
+@@ -203,6 +203,8 @@ type Config struct {
  	DroidArgs                   []string
  	AmpArgs                     []string
  	QwenpawArgs                 []string
@@ -653,7 +665,7 @@ Index: multica/server/internal/daemon/config.go
  
  	// ProfileCommandOverrides maps a custom runtime profile_id -> the absolute
  	// executable path to use for that profile on THIS machine (MUL-3284).
-@@ -590,6 +592,12 @@ func LoadConfig(overrides Overrides) (Co
+@@ -593,6 +595,12 @@ func LoadConfig(overrides Overrides) (Co
  		return Config{}, err
  	}
  
@@ -666,7 +678,7 @@ Index: multica/server/internal/daemon/config.go
  	// Health port: override > default
  	healthPort := DefaultHealthPort
  	if overrides.HealthPort > 0 {
-@@ -692,6 +700,11 @@ func LoadConfig(overrides Overrides) (Co
+@@ -695,6 +703,11 @@ func LoadConfig(overrides Overrides) (Co
  	if overrides.DisableAutoUpdate {
  		autoUpdateEnabled = false
  	}
@@ -678,7 +690,7 @@ Index: multica/server/internal/daemon/config.go
  	autoUpdateInterval, err := durationFromEnv("MULTICA_DAEMON_AUTO_UPDATE_INTERVAL", DefaultAutoUpdateCheckInterval)
  	if err != nil {
  		return Config{}, err
-@@ -763,6 +776,8 @@ func LoadConfig(overrides Overrides) (Co
+@@ -772,6 +785,8 @@ func LoadConfig(overrides Overrides) (Co
  		DroidArgs:                       droidArgs,
  		AmpArgs:                         ampArgs,
  		QwenpawArgs:                     qwenpawArgs,
@@ -691,7 +703,7 @@ Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -532,9 +532,10 @@ type Daemon struct {
+@@ -587,9 +587,10 @@ type Daemon struct {
  	terminalReportMu     sync.Mutex
  	terminalReportFlight map[string]struct{}
  
@@ -705,7 +717,7 @@ Index: multica/server/internal/daemon/daemon.go
  	// profileLaunchSpecs maps a custom runtime profile_id -> the absolute
  	// executable path plus fixed launch args resolved for that profile
  	// (MUL-3284). Populated in registerRuntimesForWorkspace when a profile's
-@@ -889,6 +890,10 @@ func New(cfg Config, logger *slog.Logger
+@@ -968,6 +969,10 @@ func New(cfg Config, logger *slog.Logger
  	// Tag every daemon HTTP request with the daemon's CLI version so the
  	// server can split logs/metrics by client version (parallel to the CLI).
  	client.SetVersion(cfg.CLIVersion)
@@ -716,7 +728,7 @@ Index: multica/server/internal/daemon/daemon.go
  	repoCache := repocache.New(cacheRoot, logger)
  	repoCache.SetPartialClone(cfg.RepoCachePartialClone)
  	d := &Daemon{
-@@ -904,6 +909,7 @@ func New(cfg Config, logger *slog.Logger
+@@ -984,6 +989,7 @@ func New(cfg Config, logger *slog.Logger
  		terminalReportFlight:        make(map[string]struct{}),
  		workspaces:                  make(map[string]*workspaceState),
  		runtimeIndex:                make(map[string]Runtime),
@@ -724,7 +736,7 @@ Index: multica/server/internal/daemon/daemon.go
  		profileLaunchSpecs:          make(map[string]profileLaunchSpec),
  		runtimeSet:                  newRuntimeSetWatcher(),
  		agentDiscoveryKick:          make(chan struct{}, 1),
-@@ -2280,9 +2286,15 @@ func (d *Daemon) run(ctx context.Context
+@@ -2368,9 +2374,15 @@ func (d *Daemon) run(ctx context.Context
  		d.logger.Warn("workspaces root marker not written; CLI fail-closed guard limited to task workdirs", "error", err)
  	}
  
@@ -743,7 +755,7 @@ Index: multica/server/internal/daemon/daemon.go
  	}
  
  	// Bind and serve the health port before the (potentially slow) preflight,
-@@ -2292,17 +2304,25 @@ func (d *Daemon) run(ctx context.Context
+@@ -2380,8 +2392,9 @@ func (d *Daemon) run(ctx context.Context
  	// which on a cold cache with many agents takes ~20s. Liveness (port up) and
  	// readiness (status:"running") are reported separately: /health stays
  	// "starting" until d.ready is set after preflight, so a slow or *failing*
@@ -753,6 +765,11 @@ Index: multica/server/internal/daemon/daemon.go
 +	// resolveOdooAuth) has already run, so a missing token still fails fast
 +	// before we begin serving.
  	go d.serveHealth(ctx, healthLn, time.Now())
+ 
+ 	// Before the workspace sync below has the server retry the tasks of an
+@@ -2389,13 +2402,20 @@ func (d *Daemon) run(ctx context.Context
+ 	d.stopLeftoverAgents(ctx)
+ 	defer d.recordRunningAgents()()
  
 -	// Renew the PAT before the first API call, then do the initial
 -	// workspace sync. Both steps live in preflightAuth so the ordering
@@ -778,7 +795,7 @@ Index: multica/server/internal/daemon/daemon.go
  	}
  
  	// Deregister runtimes on shutdown (uses a fresh context since ctx will be cancelled).
-@@ -2318,12 +2338,20 @@ func (d *Daemon) run(ctx context.Context
+@@ -2413,13 +2433,21 @@ func (d *Daemon) run(ctx context.Context
  	go d.agentDiscoveryLoop(ctx)
  
  	taskWakeups := make(chan taskWakeup, 256)
@@ -787,6 +804,7 @@ Index: multica/server/internal/daemon/daemon.go
 +		go d.taskWakeupLoop(ctx, taskWakeups)
 +	}
  	go d.heartbeatLoop(ctx)
+ 	go d.rateLimitProbeLoop(ctx)
  	go d.trash.Start(ctx)
 -	go d.gcLoop(ctx)
 -	go d.autoUpdateLoop(ctx)
@@ -803,7 +821,7 @@ Index: multica/server/internal/daemon/daemon.go
  	go d.environments.run(ctx)
  
  	// Preflight succeeded and the background loops are up: the daemon has
-@@ -2385,7 +2413,126 @@ func (d *Daemon) resolveAuth() error {
+@@ -2484,7 +2512,126 @@ func (d *Daemon) resolveAuth() error {
  	return nil
  }
  
@@ -930,7 +948,7 @@ Index: multica/server/internal/daemon/daemon.go
  func (d *Daemon) allRuntimeIDs() []string {
  	d.mu.Lock()
  	defer d.mu.Unlock()
-@@ -2393,6 +2540,9 @@ func (d *Daemon) allRuntimeIDs() []strin
+@@ -2492,6 +2639,9 @@ func (d *Daemon) allRuntimeIDs() []strin
  	for _, ws := range d.workspaces {
  		ids = append(ids, ws.runtimeIDs...)
  	}
@@ -940,11 +958,11 @@ Index: multica/server/internal/daemon/daemon.go
  	return ids
  }
  
-@@ -4682,14 +4832,24 @@ func (d *Daemon) syncWorkspacesFromAPI(c
- 	apiCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
- 	defer cancel()
+@@ -4618,13 +4768,25 @@ func (d *Daemon) ensureRepoReady(ctx con
+ // not push the token out of the renewal window.
+ const DefaultTokenRenewalInterval = 3 * 24 * time.Hour
  
--	workspaces, err := d.client.ListWorkspaces(apiCtx)
++func (d *Daemon) listWorkspaces(ctx context.Context) ([]WorkspaceInfo, error) {
 +	var runtimeIDs []string
 +	if d.cfg.BackendMode == "odoo" {
 +		d.mu.Lock()
@@ -953,20 +971,30 @@ Index: multica/server/internal/daemon/daemon.go
 +		}
 +		d.mu.Unlock()
 +	}
-+	workspaces, err := d.client.ListWorkspaces(apiCtx, runtimeIDs)
- 	if err != nil {
- 		return fmt.Errorf("list workspaces: %w", err)
- 	}
- 	d.logger.Debug("workspace sync: fetched workspaces", "count", len(workspaces))
++	return d.client.ListWorkspaces(ctx, runtimeIDs)
++}
++
+ // listStartupWorkspaces retries transient workspace reads inside the same
+ // startup request budget. Registration still runs only once after the read.
+ func (d *Daemon) listStartupWorkspaces(ctx context.Context) ([]WorkspaceInfo, error) {
+ 	const maxRetries = 3
+ 	var lastErr error
+ 	for attempt := 0; ; attempt++ {
+-		workspaces, err := d.client.ListWorkspaces(ctx)
++		workspaces, err := d.listWorkspaces(ctx)
+ 		if err == nil || attempt == maxRetries || ctx.Err() != nil || !isStartupWorkspaceRetryable(err) {
+ 			return workspaces, startupWorkspaceError(ctx, err, lastErr)
+ 		}
+@@ -4894,7 +5056,7 @@ func workspaceSyncBackoff(base time.Dura
+ // not lost. Normal timers and workspace-change hints pass false and make no
+ // runtime-profile requests. Workspaces the user has left are cleaned up.
+ func (d *Daemon) syncWorkspacesFromAPI(ctx context.Context, reconcile bool) error {
+-	return d.syncWorkspaces(ctx, reconcile, d.client.ListWorkspaces)
++	return d.syncWorkspaces(ctx, reconcile, d.listWorkspaces)
+ }
  
-+	workspacesByID := make(map[string]*WorkspaceInfo, len(workspaces))
- 	apiIDs := make(map[string]string, len(workspaces)) // id -> name
- 	for _, ws := range workspaces {
-+		workspacesByID[ws.ID] = &ws
- 		apiIDs[ws.ID] = ws.Name
- 	}
- 
-@@ -4742,6 +4902,26 @@ func (d *Daemon) syncWorkspacesFromAPI(c
+ func (d *Daemon) syncWorkspaces(ctx context.Context, reconcile bool, listWorkspaces func(context.Context) ([]WorkspaceInfo, error)) error {
+@@ -4973,6 +5135,26 @@ func (d *Daemon) syncWorkspaces(ctx cont
  			registered++
  			continue
  		}
@@ -975,7 +1003,7 @@ Index: multica/server/internal/daemon/daemon.go
 +			// In Odoo mode, the agent must be bound to one of our
 +			// runtimes (registered via connectDaemon). No per-workspace
 +			// registration is needed.
-+			ws := workspacesByID[id]
++			ws := info
 +			if ws.RuntimeID == "" || !d.oursRuntimeIDs[ws.RuntimeID] {
 +				d.logger.Debug("workspace not bound to our runtime; skipping", "workspace_id", id, "name", name, "runtime_id", ws.RuntimeID)
 +				continue
@@ -993,29 +1021,35 @@ Index: multica/server/internal/daemon/daemon.go
  		payload := probeBuiltins()
  		var (
  			resp       *RegisterResponse
-@@ -5019,13 +5199,14 @@ func (d *Daemon) handleHeartbeatActions(
+@@ -5201,7 +5383,7 @@ func (d *Daemon) runHeartbeatRound(ctx c
+ 	}
+ 	d.logger.Debug("heartbeat: HTTP round", "runtimes", len(stale), "reason", reason)
+ 
+-	if time.Now().Before(state.batchUnsupportedUntil) {
++	if d.cfg.BackendMode == "odoo" || time.Now().Before(state.batchUnsupportedUntil) {
+ 		return state.interval, d.sendRuntimeHeartbeats(ctx, stale, reason)
+ 	}
+ 	next := state.interval
+@@ -5303,10 +5485,10 @@ func (d *Daemon) handleHeartbeatActions(
  	if resp == nil {
  		return
  	}
--	if resp.PendingUpdate != nil || resp.PendingModelList != nil || resp.PendingLocalSkills != nil || resp.PendingLocalSkillImport != nil {
-+	if resp.PendingUpdate != nil || resp.PendingModelList != nil || resp.PendingLocalSkills != nil || resp.PendingLocalSkillImport != nil || resp.PendingRestart {
+-	if resp.PendingRestart != nil || resp.PendingUpdate != nil || resp.PendingModelList != nil || resp.PendingLocalSkills != nil || resp.PendingLocalSkillImport != nil {
++	if resp.OdooPendingRestart || resp.PendingRestart != nil || resp.PendingUpdate != nil || resp.PendingModelList != nil || resp.PendingLocalSkills != nil || resp.PendingLocalSkillImport != nil {
  		d.logger.Debug("heartbeat: pending actions",
  			"runtime_id", runtimeID,
+-			"restart", resp.PendingRestart != nil,
++			"restart", resp.OdooPendingRestart || resp.PendingRestart != nil,
  			"update", resp.PendingUpdate != nil,
  			"model_list", resp.PendingModelList != nil,
  			"local_skills", resp.PendingLocalSkills != nil,
- 			"local_skill_import", resp.PendingLocalSkillImport != nil,
-+			"restart", resp.PendingRestart,
- 		)
- 	}
- 	if resp.PendingUpdate != nil {
-@@ -5053,6 +5234,13 @@ func (d *Daemon) handleHeartbeatActions(
+@@ -5341,6 +5523,13 @@ func (d *Daemon) handleHeartbeatActions(
  			go d.handleLocalSkillImport(ctx, *rt, *resp.PendingLocalSkillImport)
  		}
  	}
 +	// Server-requested restart is independent of any other pending action:
 +	// dispatch the work above (goroutines) first, then take the process down.
-+	if resp.PendingRestart {
++	if resp.OdooPendingRestart {
 +		d.logger.Info("restart requested by server")
 +		d.triggerRestart()
 +		return
@@ -1023,7 +1057,7 @@ Index: multica/server/internal/daemon/daemon.go
  }
  
  // handlePendingWorkHint reacts to a server-pushed daemon:pending_work frame by
-@@ -9921,7 +10109,7 @@ func (d *Daemon) runTask(ctx context.Con
+@@ -10424,7 +10613,7 @@ func (d *Daemon) runTask(ctx context.Con
  	if task.Agent != nil && task.Agent.Model != "" {
  		model = task.Agent.Model
  	}
@@ -1036,11 +1070,11 @@ Index: multica/server/pkg/protocol/messages.go
 ===================================================================
 --- multica.orig/server/pkg/protocol/messages.go
 +++ multica/server/pkg/protocol/messages.go
-@@ -543,6 +543,7 @@ type DaemonHeartbeatAckPayload struct {
+@@ -602,6 +602,7 @@ type DaemonHeartbeatAckPayload struct {
  	Status                  string                                  `json:"status"`
  	ServerCapabilities      []string                                `json:"server_capabilities,omitempty"`
  	RuntimeGone             bool                                    `json:"runtime_gone,omitempty"`
-+	PendingRestart          bool                                    `json:"pending_restart,omitempty"`
++	OdooPendingRestart      bool                                    `json:"-"`
  	PendingUpdate           *DaemonHeartbeatPendingUpdate           `json:"pending_update,omitempty"`
  	PendingModelList        *DaemonHeartbeatPendingModelList        `json:"pending_model_list,omitempty"`
  	PendingLocalSkills      *DaemonHeartbeatPendingLocalSkills      `json:"pending_local_skills,omitempty"`

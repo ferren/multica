@@ -2,7 +2,7 @@ Index: multica/server/internal/daemon/daemon.go
 ===================================================================
 --- multica.orig/server/internal/daemon/daemon.go
 +++ multica/server/internal/daemon/daemon.go
-@@ -438,6 +438,7 @@ type workspaceState struct {
+@@ -473,6 +473,7 @@ type workspaceState struct {
  	taskRepoURLs             map[string]struct{}
  	taskRepoRefs             map[string]map[string]string   // taskID -> repo URL -> checkout ref
  	taskRepoSparsePaths      map[string]map[string][]string // taskID -> repo URL -> sparse paths
@@ -10,7 +10,7 @@ Index: multica/server/internal/daemon/daemon.go
  	settings                 json.RawMessage                // workspace settings (JSONB)
  	repoRefreshMu            contextLock
  	// coAuthorPublishMu serializes publication of the Co-authored-by verdict
-@@ -3929,6 +3930,9 @@ func (d *Daemon) registerTaskRepos(works
+@@ -4040,6 +4041,9 @@ func (d *Daemon) registerTaskRepos(works
  	if taskID != "" && ws.taskRepoSparsePaths == nil {
  		ws.taskRepoSparsePaths = make(map[string]map[string][]string)
  	}
@@ -20,7 +20,7 @@ Index: multica/server/internal/daemon/daemon.go
  	candidates := make([]repoCandidate, 0, len(repos))
  	for _, repo := range repos {
  		url := strings.TrimSpace(repo.URL)
-@@ -3957,6 +3961,12 @@ func (d *Daemon) registerTaskRepos(works
+@@ -4068,6 +4072,12 @@ func (d *Daemon) registerTaskRepos(works
  					}
  				}
  			}
@@ -33,7 +33,7 @@ Index: multica/server/internal/daemon/daemon.go
  		}
  		candidates = append(candidates, repoCandidate{
  			url:     url,
-@@ -4043,6 +4053,25 @@ func (d *Daemon) taskRepoDefaultSparsePa
+@@ -4154,6 +4164,25 @@ func (d *Daemon) taskRepoDefaultSparsePa
  	return lookup(ws.workspaceRepoSparsePaths)
  }
  
@@ -59,7 +59,7 @@ Index: multica/server/internal/daemon/daemon.go
  func (d *Daemon) clearTaskRepoRefs(workspaceID, taskID string) {
  	taskID = strings.TrimSpace(taskID)
  	if taskID == "" {
-@@ -11958,6 +11987,7 @@ func convertReposForEnv(repos []RepoData
+@@ -12566,6 +12595,7 @@ func convertReposForEnv(repos []RepoData
  			Description: r.Description,
  			Ref:         r.Ref,
  			SparsePaths: append([]string(nil), r.SparsePaths...),
@@ -83,7 +83,7 @@ Index: multica/server/internal/daemon/execenv/runtime_config_sections.go
 ===================================================================
 --- multica.orig/server/internal/daemon/execenv/runtime_config_sections.go
 +++ multica/server/internal/daemon/execenv/runtime_config_sections.go
-@@ -521,6 +521,11 @@ func writeRepositories(b *strings.Builde
+@@ -618,6 +618,11 @@ func writeRepositories(b *strings.Builde
  		if repo.Description != "" {
  			line += " — " + repo.Description
  		}
@@ -99,7 +99,7 @@ Index: multica/server/internal/daemon/health.go
 ===================================================================
 --- multica.orig/server/internal/daemon/health.go
 +++ multica/server/internal/daemon/health.go
-@@ -928,11 +928,16 @@ func (d *Daemon) repoCheckoutHandler() h
+@@ -954,11 +954,16 @@ func (d *Daemon) repoCheckoutHandler() h
  			}
  		}
  
@@ -120,7 +120,7 @@ Index: multica/server/internal/daemon/repocache/cache.go
 ===================================================================
 --- multica.orig/server/internal/daemon/repocache/cache.go
 +++ multica/server/internal/daemon/repocache/cache.go
-@@ -927,6 +927,7 @@ type WorktreeParams struct {
+@@ -963,6 +963,7 @@ type WorktreeParams struct {
  	RepoURL             string // remote URL to look up in the cache
  	WorkDir             string // parent directory for the worktree (e.g. task workdir)
  	Ref                 string // optional branch, tag, or commit to base the worktree on
@@ -128,20 +128,28 @@ Index: multica/server/internal/daemon/repocache/cache.go
  	AgentName           string // for branch naming
  	TaskID              string // for branch naming uniqueness
  	CoAuthoredByEnabled bool   // install prepare-commit-msg hook for Co-authored-by trailer
-@@ -1097,9 +1098,21 @@ func (c *Cache) CreateWorktreeContext(ct
- 	// Build branch name: agent/{sanitized-name}/{task-id}
- 	branchName := fmt.Sprintf("agent/%s/%s", sanitizeName(params.AgentName), taskKey(params.TaskID))
+@@ -1092,12 +1093,15 @@ func (c *Cache) CreateWorktreeContext(ct
+ 	// and `checkout` — so all of them carry the remote credentials, if any.
+ 	ctx = withRemoteAuthForCache(ctx, barePath)
  
--	// Derive directory name from repo URL.
+-	// Derive directory name from repo URL early so we know whether an existing
++	// Resolve the configured directory early so we know whether an existing
+ 	// checkout will be inspected against remote-tracking refs. Reused checkouts
+ 	// must keep refreshing origin so unpushed-commit checks and kept-checkout
+ 	// fetch semantics stay accurate; only fresh (or --fresh) checkouts may skip
+ 	// the refresh for a locally cached full commit ID.
 -	dirName := repoNameFromURL(params.RepoURL)
-+	// Checkout location: prefer the backend-configured subdirectory (may be
-+	// nested, e.g. "frontend/app"); fall back to the repo name derived from the
-+	// URL. safeRelDir strips anything that would escape WorkDir.
 +	dirName := safeRelDir(params.Directory)
 +	if dirName == "" {
 +		dirName = repoNameFromURL(params.RepoURL)
 +	}
  	worktreePath := filepath.Join(params.WorkDir, dirName)
+ 	hasExistingCheckout := isGitWorktree(worktreePath) || isIsolatedCheckoutContext(ctx, worktreePath)
+ 
+@@ -1156,6 +1160,14 @@ func (c *Cache) CreateWorktreeContext(ct
+ 	// Build branch name: agent/{sanitized-name}/{task-id}
+ 	branchName := fmt.Sprintf("agent/%s/%s", sanitizeName(params.AgentName), taskKey(params.TaskID))
+ 
 +	// Nested directories ("frontend/app") need their parent to exist before
 +	// `git worktree add` creates the leaf.
 +	if parent := filepath.Dir(worktreePath); parent != params.WorkDir {
@@ -149,10 +157,11 @@ Index: multica/server/internal/daemon/repocache/cache.go
 +			return nil, fmt.Errorf("create checkout parent dir %s: %w", parent, err)
 +		}
 +	}
- 
++
  	if reason := orphanedWorktreeReason(worktreePath); reason != "" {
  		movedTo, err := moveAside(worktreePath)
-@@ -2700,6 +2713,27 @@ func excludeFromGitContext(ctx context.C
+ 		if err != nil {
+@@ -2808,6 +2820,27 @@ func excludeFromGitContext(ctx context.C
  	return nil
  }
  
